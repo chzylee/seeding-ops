@@ -27,7 +27,16 @@ tournaments and *Add a tournament*) and **Tiers** (below). In a narrow window it
 
 **Add a tournament.** The home page lists your tournaments: live ones first, then done, then
 archived (a tournament is done once its last seeded event's date has passed). Paste a start.gg tournament link, or any of its event links, into *Add a tournament*. The
-app asks start.gg once for the tournament's events and opens the tournament's page. Each tournament
+app asks start.gg once for the tournament's events and opens the tournament's page:
+
+- **An event link** for a new tournament imports that event straight away: the page opens on the
+  pull, then on the event's tab.
+- **A tournament link** imports nothing yet. The page opens on the event picker with every event
+  unticked; tick the ones you want (or **Select all**), then **Pull**. Pull stays disabled until
+  something is ticked, so nothing is imported by accident.
+- **A link for a tournament you already added** never pulls by itself: the picker opens, and an event
+  link's event is already ticked in it. **Save events** imports it (only its new players are pulled).
+  If that event is already seeded, its tab opens instead. Each tournament
 on the home page carries a small badge saying where it came from: **start.gg** (blue) for one added
 by link, **upload** (violet) for a CSV list (below). Tournaments added before the badges existed,
 and the old per-event pulls imported into this layout, count as start.gg.

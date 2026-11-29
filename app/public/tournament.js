@@ -4,6 +4,8 @@
 // controls (Mark done, Archive standings, Delete tournament data). It then loads the open tab's own
 // script: app.js for a game (window.SEED_TAB) or schedule.js for the Schedule tab (window.SCHEDULE_T).
 // Before the first pool exists the page shows the picker and a Pull button with status; no tabs.
+// Amendment A5: the picker has Select all, Pull waits for at least one tick, and the add flow can open
+// the picker with an event already ticked (?pick=1&tick=<event>) for a tournament already added.
 // An uploaded list (Amendment A1.3, info.source "upload") has one tab and no picker, no Push and no
 // Schedule; its page shows the upload's summary (the newest one open the first time, then folded).
 (function () {
@@ -14,6 +16,16 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const tapi = (w) => `/api/t/${encodeURIComponent(T)}${w ? `/${w}` : ''}`;
   let info = null, active = null, polling = null;
+  // Amendment A5: the add flow opens the picker (?pick=1), with an event link's event ticked in it
+  // (?tick=<event>). Both are read once and dropped from the address, so a reload shows what is saved.
+  const PRE = q.get('tick');
+  const OPEN_PICKER = q.get('pick') === '1' || !!PRE;
+  if (q.has('tick') || q.has('pick')) {
+    q.delete('tick'); q.delete('pick');
+    const rest = q.toString();
+    try { history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '')); } catch { /* the address keeps them; harmless */ }
+  }
+  let pulling = false;
 
   async function post(url, body) {
     let res, out;
@@ -86,17 +98,36 @@
   }
 
   function renderPicker() {
-    const pre = q.get('tick');
     const rows = info.events.map((e) => {
-      const ticked = info.ticked.includes(e.slug) || (!info.pull && pre === e.slug);
+      const ticked = info.ticked.includes(e.slug) || PRE === e.slug;
       const when = e.start_at ? new Date(e.start_at).toLocaleString() : 'no start time';
       const facts = `${esc(e.game ? e.game.name : '?')} · ${e.num_entrants ?? '?'} entrants · ${esc(when)}`;
       if (!e.singles) return `<label class="pick off" title="Teams events have no player-to-seed mapping and cannot be seeded"><input type="checkbox" disabled> ${esc(e.name)} <span class="dim">· teams, not seedable</span></label>`;
       return `<label class="pick"><input type="checkbox" value="${esc(e.slug)}"${ticked ? ' checked' : ''}> ${esc(e.name)} <span class="dim">· ${facts}</span></label>`;
     });
     $('picker').innerHTML = rows.join('') || '<p class="dim">This tournament has no events on start.gg.</p>';
+    const n = info.events.filter((e) => e.singles).length;
+    $('pickAllLabel').textContent = `Select all (${n} singles event${n === 1 ? '' : 's'})`;
+    syncPicker();
   }
+  const pickBoxes = () => [...$('picker').querySelectorAll('input[type=checkbox]:not(:disabled)')];
   const pickedSlugs = () => [...$('picker').querySelectorAll('input[type=checkbox]:checked')].map((b) => b.value).filter(Boolean);
+  // Select all follows the boxes (ticked, unticked or mixed); before the first pull, Pull waits for a tick.
+  function syncPicker() {
+    const boxes = pickBoxes();
+    const on = boxes.filter((b) => b.checked).length;
+    const all = $('pickAll');
+    all.disabled = !boxes.length;
+    all.checked = !!boxes.length && on === boxes.length;
+    all.indeterminate = on > 0 && on < boxes.length;
+    if (!isUpload() && active === 'setup' && !pulling) $('pullFirst').disabled = !on;
+  }
+  $('picker').addEventListener('change', syncPicker);
+  $('pickAll').addEventListener('change', () => {
+    const want = $('pickAll').checked;
+    pickBoxes().forEach((b) => { b.checked = want; });
+    syncPicker();
+  });
 
   function renderTabs() {
     const tabs = info.pull ? info.tabs : [];
@@ -152,7 +183,7 @@
     $('eventsBox').open = true;
     $('setupMsg').textContent = info.pull
       ? (q.get('tab') ? 'That game is not a seeded tab of this tournament. Pick a tab above, or tick its event.' : 'No events are ticked. Tick the singles events to seed above, then Pull.')
-      : 'Nothing pulled yet. Tick the singles events to seed above, then Pull: it fetches every registrant\'s results once for the whole tournament.';
+      : 'Choose the events to import: tick the singles events to seed above (or Select all), then Pull. It fetches every registrant\'s results once for the whole tournament.';
     $('pullFirst').hidden = !!(info.pull && q.get('tab'));
   }
 
@@ -209,11 +240,13 @@
     const ticked = pickedSlugs();
     if (!ticked.length) { $('setupMsg').textContent = 'Tick at least one singles event first.'; return; }
     $('pullFirst').disabled = true;
+    pulling = true;
+    const failed = (text) => { $('setupMsg').textContent = text; pulling = false; $('pullFirst').disabled = false; };
     const a = await post(tapi('events'), { ticked });
-    if (!a.ok) { $('setupMsg').textContent = a.body.error || 'Could not save the events.'; $('pullFirst').disabled = false; return; }
+    if (!a.ok) { failed(a.body.error || 'Could not save the events.'); return; }
     if (!a.body.started) {
       const r = await post(tapi('refresh'));
-      if (!r.ok && r.status !== 409) { $('setupMsg').textContent = r.body.error || 'Could not start the pull.'; $('pullFirst').disabled = false; return; }
+      if (!r.ok && r.status !== 409) { failed(r.body.error || 'Could not start the pull.'); return; }
     }
     $('setupMsg').textContent = 'Pulling. This page switches to the tabs when the pull is in.';
     line('Pulling…');
@@ -279,6 +312,16 @@
     renderPicker();
     renderTabs();
     openTab(tab);
+    syncPicker();
+    // Amendment A5: a link for a tournament already here opens the picker; an event link's event is
+    // ticked in it but not saved until Save events (or Pull, before the first pull).
+    if (OPEN_PICKER && !isUpload()) {
+      $('eventsBox').open = true;
+      const pre = PRE && info.events.find((e) => e.slug === PRE);
+      if (pre && info.pull) line(`${pre.name} is ticked below. Save events to pull its players.`);
+      const first = pickBoxes().find((b) => b.value === PRE) || pickBoxes()[0];
+      if (first) first.focus();
+    }
     if (active !== 'game') {
       bindRefresh();
       const st = info.job;

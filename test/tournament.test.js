@@ -68,15 +68,66 @@ test('add a tournament: an event URL makes ONE synchronous events request; state
   assert.deepStrictEqual(ok.json(), { ticked: [E_SLUG, E2_SLUG], added: [E2_SLUG], addedNames: ['Melee Singles'], started: true, queued: false }, 'catalog order; the new event pulls now');
   await app.jobs.idle();
   // Re-adding refreshes the catalog and keeps every decision; it ticks nothing and starts nothing.
+  // Amendment A5: the page opens on the event picker.
   const callsBefore = fake.calls.length;
   const again = await post(app, '/api/tournaments', { url: `https://start.gg/tournament/${T_SLUG}` });
-  assert.deepStrictEqual(again.json(), { t: T_SLUG, added: false, ticked: [E_SLUG, E2_SLUG], started: false, queued: false, page: `/t/${T_SLUG}` });
+  assert.deepStrictEqual(again.json(), { t: T_SLUG, added: false, ticked: [E_SLUG, E2_SLUG], started: false, queued: false, page: `/t/${T_SLUG}?pick=1` });
   assert.strictEqual(fake.calls.length, callsBefore + 1, 'one catalog request, no pull');
   assert.deepStrictEqual(pool.readState(path.join(outRoot, T_SLUG)).ticked, [E_SLUG, E2_SLUG]);
   const info = (await inject(app.handler, { url: TAPI })).json();
   assert.ok(info.pull, 'pooled');
   assert.deepStrictEqual(info.tabs.map((t) => t.game.id), [String(GAME.id), String(OTHER_GAME.id)]);
   assert.strictEqual((await inject(app.handler, { url: `/t/${T_SLUG}` })).status, 200);
+});
+
+test('Amendment A5: a tournament link imports nothing until events are chosen; an event link for a tournament already added opens the picker with that event ticked (unsaved), or its tab when already seeded', async () => {
+  const outRoot = tmp();
+  const world = buildWorld(START / 1000);
+  const fake = createFakeFetch(world);
+  const app = createApp({ outRoot, getToken: () => TOKEN, fetchImpl: fake });
+  const tDir = path.join(outRoot, T_SLUG);
+  // A new tournament by its tournament link: the catalog only. Nothing ticked, no pull, the page opens on the picker.
+  const add = await post(app, '/api/tournaments', { url: `https://www.start.gg/tournament/${T_SLUG}/details` });
+  assert.strictEqual(add.status, 200, add.text);
+  assert.deepStrictEqual(add.json(), { t: T_SLUG, added: true, ticked: [], started: false, queued: false, page: `/t/${T_SLUG}` });
+  await app.jobs.idle();
+  assert.deepStrictEqual(fake.calls.map((c) => c.op), ['TournamentEvents'], 'one catalog request, no pull');
+  assert.deepStrictEqual(pool.readState(tDir).ticked, []);
+  assert.strictEqual(pool.currentPull(tDir), null, 'nothing imported');
+  // Then an event link for it: no tick saved and nothing pulled; the picker opens with that event ticked.
+  const ev = await post(app, '/api/tournaments', { url: `https://www.start.gg/tournament/${T_SLUG}/event/${E2_SLUG}` });
+  assert.deepStrictEqual(ev.json(), { t: T_SLUG, added: false, ticked: [], started: false, queued: false, page: `/t/${T_SLUG}?pick=1&tick=${E2_SLUG}` });
+  await app.jobs.idle();
+  assert.deepStrictEqual(pool.readState(tDir).ticked, [], 'the event is only ticked on the page, until Save or Pull');
+  assert.deepStrictEqual(fake.calls.map((c) => c.op), ['TournamentEvents', 'TournamentEvents']);
+  // Once seeded, the same event link opens its game's tab instead of the picker.
+  const tick = await post(app, `${TAPI}/events`, { ticked: [E2_SLUG] });
+  assert.strictEqual(tick.status, 200, tick.text);
+  const seeded = await post(app, '/api/tournaments', { url: `https://www.start.gg/tournament/${T_SLUG}/event/${E2_SLUG}` });
+  assert.strictEqual(seeded.json().page, `/t/${T_SLUG}?tab=${OTHER_GAME.id}`);
+  // A teams event's link reads as the tournament's link: the picker, nothing ticked.
+  const teams = await post(app, '/api/tournaments', { url: `https://www.start.gg/tournament/${T_SLUG}/event/mbaacc-2v2` });
+  assert.strictEqual(teams.json().page, `/t/${T_SLUG}?pick=1`);
+  assert.deepStrictEqual(pool.readState(tDir).ticked, [E2_SLUG]);
+});
+
+test('Amendment A5: a new tournament\'s teams-event link ticks nothing and pulls nothing', async () => {
+  const outRoot = tmp();
+  const fake = createFakeFetch(buildWorld(START / 1000));
+  const app = createApp({ outRoot, getToken: () => TOKEN, fetchImpl: fake });
+  const r = await post(app, '/api/tournaments', { url: `https://www.start.gg/tournament/${T_SLUG}/event/mbaacc-2v2` });
+  assert.deepStrictEqual(r.json(), { t: T_SLUG, added: true, ticked: [], started: false, queued: false, page: `/t/${T_SLUG}` });
+  await app.jobs.idle();
+  assert.deepStrictEqual(fake.calls.map((c) => c.op), ['TournamentEvents']);
+});
+
+test('Amendment A5: the tournament page carries Select all in the picker; Pull waits for a tick; ?tick and ?pick are read once', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'app', 'public', 'tournament.html'), 'utf8');
+  const js = fs.readFileSync(path.join(__dirname, '..', 'app', 'public', 'tournament.js'), 'utf8');
+  assert.match(html, /<details id="eventsBox"[\s\S]*id="pickAll"[\s\S]*id="picker"/, 'Select all sits in the picker, above the events');
+  assert.match(js, /\$\('pullFirst'\)\.disabled = !on/, 'Pull is disabled while nothing is ticked');
+  assert.match(js, /all\.indeterminate = on > 0 && on < boxes\.length/);
+  assert.match(js, /history\.replaceState/, 'a reload shows what is saved, not the link\'s pre-tick');
 });
 
 test('GET / lists tournaments live first, then done, then archived; old run folders are never listed or read', async () => {

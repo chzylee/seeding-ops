@@ -819,3 +819,33 @@ questions are older item numbers, not this amendment.)
   while a request runs; a failed Dismiss says "Couldn't dismiss. Try again."; the shell page has
   `lang="en"`. Text inputs, selects and textareas take a new `--ctl-line` border (≥ 3:1 on every
   surface); `--line-strong` stays for dividers.
+
+## Amendment A5 — Two kinds of link: an event imports, a tournament asks (Noah, 2026-11-28)
+
+Noah: *"given event link, imports data for the event. given tournament link, lets you select which
+events to import for. defaults to none, has select all option, thus forces user to select to avoid
+unnecessary imports"*, and *"if the tournament is present, then show the dialogue to select events to
+import for, but automatically check the one for event provided."* This replaces the 2026-10-30 rule
+that a tournament link ticks every singles event and pulls at once (`app/server.js` `addTournament`),
+and brings the build back to *Pages*, which already said a tournament link shows a picker.
+
+- **A new tournament's event link:** unchanged. That event is ticked and pulled at once; the page
+  opens on the running job, then on the event's game tab.
+- **A tournament link (new tournament):** the catalog request only. Nothing is ticked and nothing is
+  pulled; the page opens on the event picker with every box unticked.
+- **Any link for a tournament already added:** the catalog is refreshed; no tick changes and nothing
+  is pulled. The page opens on the picker (`?pick=1`). For an event link, that event is ticked in the
+  picker (`?tick=<event>`) but **not saved**: Save events (or Pull, before the first pull) saves it and
+  pulls only its new players, as ticking by hand does. An event already seeded opens on its game's tab
+  (`?tab=<game>`) instead. The page reads `pick` and `tick` once and drops them from the address, so
+  a reload shows what is saved.
+- **A teams event's link** reads as the tournament's link (it cannot be seeded).
+- **The picker** gains **Select all (N singles events)** above the events: it ticks or clears every
+  singles event and shows mixed when some are ticked. Before the first pull, **Pull is disabled until
+  at least one event is ticked.** After the first pull, Save events with nothing ticked is still
+  allowed (it hides every tab), as before.
+- Tests: `test/tournament.test.js` (the three "Amendment A5" tests, and the re-add assertion now
+  expects `?pick=1`). Checked by hand against the fake start.gg in the browser on 2026-11-28: tournament
+  link to an empty picker with Pull disabled; Select all, mixed and clear; Pull of one event; that
+  tournament's other event link opening the picker with it ticked; Save; the same link then opening
+  its tab.

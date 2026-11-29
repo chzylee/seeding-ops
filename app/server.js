@@ -530,16 +530,26 @@ function createApp(opts = {}) {
     if (pool.isUpload(had)) throw bad(409, `out/${catalog.tournament.slug}/ is an uploaded list with the same name. Delete it first, or keep both by renaming the list.`);
     // Re-adding refreshes the catalog (names, start times, phases) and keeps every decision.
     const state = had ? { ...had, tournament: catalog.tournament, events: catalog.events } : pool.newState(catalog);
-    // Noah, 2026-10-30: the link already says what to pull, so there is no manual step. An event link
-    // ticks that event; a tournament link ticks every singles event. The pull starts at once (or queues
-    // behind a running job). Re-adding an existing tournament keeps its ticks and starts nothing.
+    // Amendment A5 (Noah, 2026-11-28): two kinds of link.
+    //   - An event link for a NEW tournament ticks that event and pulls at once (Noah, 2026-10-30).
+    //   - A tournament link ticks nothing and pulls nothing: the page opens on the event picker, all
+    //     unticked, so every import is chosen (a tournament can have dozens of events).
+    //   - Any link for a tournament ALREADY added changes no ticks and starts nothing: the page opens
+    //     on the picker (?pick=1), with an event link's event ticked in it (?tick=<event>) for Noah to
+    //     save. An event that is already seeded opens on its game's tab instead.
+    // A teams event's link is treated as the tournament's link (it cannot be seeded).
     const ev = /\/event\/([^/?#\s]+)/i.exec(String(fields.url));
-    const fromLink = ev ? catalog.events.filter((e) => e.slug === ev[1].toLowerCase() && e.singles) : catalog.events.filter((e) => e.singles);
+    const linked = ev ? catalog.events.find((e) => e.slug === ev[1].toLowerCase() && e.singles) : null;
+    const T = catalog.tournament.slug;
     let started = false, queued = false;
-    if (!had && fromLink.length) state.ticked = fromLink.map((e) => e.slug);
+    let page = `/t/${T}`;
+    if (!had && linked) state.ticked = [linked.slug];
     pool.writeState(tDir, state);
-    if (!had && state.ticked.length) ({ started, queued } = jobs.queuePull(catalog.tournament.slug, { mode: 'full' }));
-    return { t: catalog.tournament.slug, added: !had, ticked: state.ticked, started, queued, page: `/t/${catalog.tournament.slug}` };
+    if (!had && state.ticked.length) ({ started, queued } = jobs.queuePull(T, { mode: 'full' }));
+    if (had && linked && state.ticked.includes(linked.slug) && linked.game) page += `?tab=${encodeURIComponent(String(linked.game.id))}`;
+    else if (had && linked) page += `?pick=1&tick=${encodeURIComponent(linked.slug)}`;
+    else if (had) page += '?pick=1';
+    return { t: T, added: !had, ticked: state.ticked, started, queued, page };
   }
 
   function setTicked(t, fields) {

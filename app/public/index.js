@@ -1,6 +1,7 @@
 // app/public/index.js — the tournaments list's two forms (docs/design-tool.md, Pages; Amendment A1.3):
 //   "Add a tournament": paste a tournament URL or any of its event URLs; the server makes one request
-//   for the tournament's events and saves them; the tournament's page then shows the singles-only picker.
+//   for the tournament's events and saves them; the tournament's page then shows the singles-only picker
+//   (or, for a new tournament's event link, pulls that event at once; Amendment A5).
 //   "Upload a player list": a page name, a game, a date and a CSV file (name, discriminator); the file is
 //   read here and sent as text; the server checks it with no start.gg request, creates the page and
 //   starts its job (one lookup per row, then the pull); the page shows the progress.
@@ -11,8 +12,9 @@
   const msg = document.getElementById('addMsg');
   const pre = new URLSearchParams(location.search).get('add');
   if (pre) input.value = `https://www.start.gg/tournament/${pre}`;
-  // Add a tournament: the link says what to pull, so the server ticks and starts the pull at once
-  // (Noah, 2026-10-30) and the page opens on the running job.
+  // Add a tournament (Amendment A5): a new tournament's event link pulls that event at once and the
+  // page opens on the running job; a tournament link, or any link to a tournament already added, opens
+  // the page on the event picker. The server says which page to open.
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     msg.textContent = 'Asking start.gg for the tournament\'s events…';

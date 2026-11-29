@@ -395,6 +395,7 @@ nav.tabs a.on { border-color: var(--line-strong); background: var(--bg); color: 
 .picker { display: grid; gap: 4px; margin: var(--s-2) 0; }
 .picker .pick { display: flex; gap: 6px; align-items: center; }
 .picker .pick.off { color: var(--dim); }
+.pick-all { display: flex; gap: 6px; align-items: center; margin-top: var(--s-2); padding-bottom: var(--s-2); border-bottom: 1px solid var(--line); font-weight: 600; }
 .setup { padding: var(--s-6) var(--s-4); }
 .setup[hidden] { display: none; }
 button.primary, .setup button.primary { height: var(--ctl-h); padding: 0 var(--s-3); border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); border-radius: var(--radius); }

@@ -186,8 +186,12 @@ never changes, and a **browser reload** shows the newest data. Old event links
   table's first header.
 - **📌 Pin** (on each row) freezes that row under the header so you can scroll and compare against
   it. Pin as many as you like; click again to unpin.
-- **Freeze** columns so they stay put when you scroll sideways: the *Freeze* menu picks how many
-  leading columns, or click **❄** in any column header to freeze just that one. Player always stays.
+- **Freeze** columns so they stay put when you scroll sideways. The *Freeze* menu covers the
+  player's own columns only (Seeded, Seed, Team, Player, Region, Tier): how many of them, from the
+  left. To keep an event or series column in view while you compare, click **❄** in its header: the
+  column **moves next to the frozen columns** and stays there (several are kept in the order you
+  froze them). Click **❄** again and it goes back to its place. Player always stays. The CSV exports
+  keep the usual column order.
 - **⇅ Compare** splits the window: tick up to three players and the lower half shows their summary
   rows, the events they entered together (each one's placement and W-L there; this is *not*
   head-to-head sets), and their series side by side.

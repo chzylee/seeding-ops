@@ -339,3 +339,51 @@ test('other series (this game): own column before Other games; excludes majors a
   assert.doesNotMatch(html, /<ul|<li/, 'no bullets');
   if (R.otherSeriesOf(players[1], ctx).length) assert.match(html, /<table class="mini">/);
 });
+
+test('render: Amendment A6 — ctx.colOrder moves columns to the front of the header and of every row together; without it the order is the home order; the export keeps the home order', () => {
+  const { ctx, players } = fixture();
+  const app = { ...ctx, app: true };
+  const home = R.summaryColumns(app).map((c) => c.key);
+  assert.deepStrictEqual(R.columnsInOrder(app).map((c) => c.key), home, 'no colOrder: home order');
+  const series = home.find((k) => k.startsWith('series:'));
+  const major = home.find((k) => k.startsWith('major:'));
+  assert.ok(series && major, 'the fixture has a series and a major column');
+  // The frozen block: Seeded, Player, Tier, then a series and a major in the order they were frozen; a
+  // key the table lacks is skipped.
+  const moved = { ...app, colOrder: ['seeded', 'player', 'tier', series, major, 'no-such-column'] };
+  const keys = R.columnsInOrder(moved).map((c) => c.key);
+  assert.deepStrictEqual(keys.slice(0, 5), ['seeded', 'player', 'tier', series, major]);
+  assert.deepStrictEqual(keys.slice(5), home.filter((k) => !['seeded', 'player', 'tier', series, major].includes(k)), 'the rest in home order');
+  // Header and rows move together: the cell under each header is that column's cell.
+  const head = R.summaryHeadRow(moved, { app: true });
+  assert.deepStrictEqual([...head.matchAll(/data-col="([^"]+)"/g)].map((m) => m[1]), keys);
+  // The row's own cells (a cell can hold a nested table, so split by depth, not by a lazy match).
+  const topCells = (html) => {
+    const out = []; let depth = 0, start = -1;
+    for (const m of html.matchAll(/<td(?=[\s>])|<\/td>/g)) {
+      if (m[0] === '</td>') { depth--; if (depth === 0) out.push(html.slice(start, m.index + 5)); }
+      else { if (depth === 0) start = m.index; depth++; }
+    }
+    return out;
+  };
+  const homeRow = (p, c) => topCells(R.summaryRow(p, c, { app: true }));
+  for (const p of players) {
+    const before = homeRow(p, app), after = homeRow(p, moved);
+    assert.strictEqual(after.length, keys.length, 'one cell per header');
+    keys.forEach((k, i) => assert.strictEqual(after[i], before[home.indexOf(k)], `${p.gamer_tag}: ${k} cell moved with its header`));
+  }
+  // The compare panel's read-only rows follow the same order.
+  const cmpRow = topCells(R.summaryRow(players[0], moved)).length;
+  assert.strictEqual(cmpRow, keys.length);
+  // The CSV / Sheets export is not the screen: home order, whatever is frozen.
+  const [textHead] = R.summaryTextTable(moved, M.orderPlayers(players, ctx.notes));
+  assert.deepStrictEqual(textHead.filter((h) => h !== 'start.gg player id'), R.summaryColumns(app).map((c) => c.text));
+});
+
+test('app: Amendment A6 — the Freeze menu offers the player\'s own columns only; ❄ re-lays the table out with the frozen block first', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'app', 'public', 'app.js'), 'utf8');
+  assert.match(src, /const BASE = \['seeded', 'seed', 'team', 'player', 'region', 'tier'\];/);
+  assert.match(src, /function fillFreeze\(\) \{\s*const cols = R\.summaryColumns\(ctx\)\.filter\(\(c\) => BASE\.includes\(c\.key\)\)/, 'menu options come from the base columns only');
+  assert.match(src, /ctx\.colOrder = frontColumns\(\);/, 'the table renders in the frozen block\'s order');
+  assert.match(src, /R\.columnsInOrder\(ctx\)\.map\(\(c\) => c\.key\)/, 'the compare panel labels its columns in the same order');
+});

@@ -116,6 +116,7 @@
   // ---- Summary + pins --------------------------------------------------------------------------
   let rowHtml = new Map();
   function renderSummary() {
+    ctx.colOrder = frontColumns();
     thead.innerHTML = R.summaryHeadRow(ctx, { app: true });
     rowHtml = new Map(ordered.map((p) => [String(p.player_id), R.summaryRow(p, ctx, { app: true })]));
     pins = pins.filter((id) => byId.has(String(id))).map(String);
@@ -423,8 +424,20 @@
   // A frozen column is sticky at the left edge plus the widths of the frozen columns before it, so
   // it stays put while the others scroll under it. The same offsets go on the pinned block (same
   // table) and on the compare panel's summary rows (same columns, same widths).
+  // Amendment A6 (Noah, 2026-11-30): the Freeze menu covers the player's own columns only (Seeded,
+  // Seed, Team, Player, Region, Tier), never an event or series. ❄ on any column moves it into the
+  // frozen block (after the frozen columns before it, in the order they were frozen) and freezes it
+  // there; ❄ again unfreezes it and it goes back to its own place. The exports keep the home order.
+  const BASE = ['seeded', 'seed', 'team', 'player', 'region', 'tier'];
   const colKeys = () => [...thead.rows[0].cells].map((th) => th.dataset.col);
+  const homeKeys = () => R.summaryColumns(ctx).map((c) => c.key);
   const isFrozen = (k) => k === 'player' || k === 'seeded' || frozen.has(k);
+  // The frozen block, left to right: the player's own frozen columns in their home order, then any
+  // other frozen column in the order it was frozen (frozen is a Set: insertion order).
+  function frontColumns() {
+    const home = homeKeys();
+    return [...home.filter((k) => BASE.includes(k) && isFrozen(k)), ...[...frozen].filter((k) => !BASE.includes(k) && home.includes(k))];
+  }
   function freezeOffsets() {
     const ths = [...thead.rows[0].cells];
     let x = 0;
@@ -460,39 +473,60 @@
     for (const b of thead.querySelectorAll('button.freeze')) {
       const on = frozen.has(b.closest('th').dataset.col);
       b.setAttribute('aria-pressed', String(on));
-      b.title = on ? 'Unfreeze this column' : 'Freeze this column when scrolling sideways';
+      b.title = on ? 'Unfreeze this column (it goes back to its place)' : 'Freeze this column: it moves next to the frozen columns and stays put when scrolling sideways';
     }
-    const keys = colKeys();
-    const lead = keys.findIndex((k) => !isFrozen(k));
-    const n = lead < 0 ? keys.length : lead;
-    const exact = keys.every((k, i) => (i < n) === isFrozen(k) || k === 'player');
+    // The menu reads the player's own columns only: "first N" when they are frozen as a run from the left.
+    const base = homeKeys().filter((k) => BASE.includes(k));
+    const lead = base.findIndex((k) => !isFrozen(k));
+    const n = lead < 0 ? base.length : lead;
+    const exact = base.every((k, i) => (i < n) === isFrozen(k) || k === 'player');
     $('freezeN').value = exact ? String(n) : 'custom';
   }
-  // "Freeze: first N columns" — through Player at the least.
+  // "Freeze: first N columns" of the player's own columns, through Player at the least.
   function fillFreeze() {
-    // A header's name is its label's first text (a series header's "(n of N)" is not part of it).
-    const keys = colKeys(), names = [...thead.rows[0].cells].map((th) => (th.querySelector('button.sort') || th).childNodes[0].textContent.trim());
+    const cols = R.summaryColumns(ctx).filter((c) => BASE.includes(c.key));
+    const keys = cols.map((c) => c.key), names = cols.map((c) => c.text);
     const p = keys.indexOf('player');
     const opts = [];
-    for (let n = p + 1; n <= Math.min(keys.length - 1, p + 6); n++) {
+    for (let n = p + 1; n <= keys.length; n++) {
       opts.push(`<option value="${n}">${n === p + 1 ? (p === 0 ? 'Player only' : names.slice(0, n).join(' + ')) : `Through ${R.esc(names[n - 1])}`}</option>`);
     }
     opts.push('<option value="custom" disabled>Custom (❄ in headers)</option>');
     $('freezeN').innerHTML = opts.join('');
   }
+  // A change of the frozen block's columns re-lays the table out (header, rows, pins, compare) and
+  // keeps the current sort.
+  function relayout() {
+    const sorted = sortedBy;
+    renderSummary();
+    if (sorted) {
+      const th = thead.querySelector(`th[data-col="${CSS.escape(sorted.key)}"]`);
+      if (th) { th.dataset.dir = String(-sorted.dir); sortSummary(th); }
+    }
+    if (cmp.on) renderCompare();
+  }
+  function setFrozen(next) {
+    const before = frontColumns().join('|');
+    frozen = next;
+    store.set(FREEZE_KEY, [...frozen]);
+    if (frontColumns().join('|') !== before) relayout(); else applyFreeze();
+  }
   $('freezeN').addEventListener('change', (ev) => {
     const n = Number(ev.target.value);
     if (!Number.isFinite(n)) return;
-    frozen = new Set(colKeys().slice(0, n).filter((k) => k !== 'player'));
-    store.set(FREEZE_KEY, [...frozen]);
-    applyFreeze();
+    // The menu sets the player's own columns; columns frozen with ❄ stay frozen.
+    const base = homeKeys().filter((k) => BASE.includes(k));
+    setFrozen(new Set([...base.slice(0, n).filter((k) => k !== 'player'), ...[...frozen].filter((k) => !BASE.includes(k))]));
   });
   function toggleFreeze(th) {
     const k = th.dataset.col;
     if (!k || k === 'player') return;
-    if (frozen.has(k)) frozen.delete(k); else frozen.add(k);
-    store.set(FREEZE_KEY, [...frozen]);
-    applyFreeze();
+    const next = new Set(frozen);
+    if (next.has(k)) next.delete(k); else next.add(k);
+    setFrozen(next);
+    // Keep the keyboard on the column's ❄ after the re-layout.
+    const b = thead.querySelector(`th[data-col="${CSS.escape(k)}"] button.freeze`);
+    if (b && document.activeElement !== b) b.focus({ preventScroll: true });
   }
 
   // Each pinned row's cells stick at the header's height plus the rows pinned above it.
@@ -714,7 +748,7 @@
       + `<tbody>${ps.map((p) => R.summaryRow(p, ctx)).join('')}</tbody></table></div>`
       + `<h3>${two ? 'Events both entered' : 'Events 2 or more of them entered'}</h3><p class="dim">Placement and W-L of each at the same event. This is not head-to-head sets.</p>${R.sharedEventsTable(ps, ctx)}`
       + `<h3>Series</h3><p class="dim">${R.esc(vm.meta.game.name)} only. A series ${two ? 'both have' : '2 or more of them have'} played is shaded; series more of them played come first.</p>${R.compareSeriesTableN(ps, ctx)}`;
-    const keys = R.summaryColumns(ctx).map((c) => c.key);
+    const keys = R.columnsInOrder(ctx).map((c) => c.key);
     const cmpHead = cmpBody.querySelector('.cmp-sum-wrap thead tr');
     if (cmpHead) [...cmpHead.cells].forEach((th, i) => { th.dataset.col = keys[i]; });
     alignCompare();

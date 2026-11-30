@@ -849,3 +849,28 @@ and brings the build back to *Pages*, which already said a tournament link shows
   link to an empty picker with Pull disabled; Select all, mixed and clear; Pull of one event; that
   tournament's other event link opening the picker with it ticked; Save; the same link then opening
   its tab.
+
+## Amendment A6 — Freeze: the menu for the player's columns, ❄ to bring a column over (Noah, 2026-11-30)
+
+Noah: *"freeze options dont need to include any events. for any comparisons like that, we can have a
+toggle-able freeze button on the column that pins it to frozen columns and freezes from there."*
+
+- **The Freeze menu** lists the player's own columns only: Seeded, Seed, Team, Player, Region, Tier
+  ("Seeded + Seed + Team + Player", "Through Region", "Through Tier", and "Custom (❄ in headers)" when
+  they are not frozen as a run from the left). It no longer reaches into majors or series. Choosing an
+  option changes only those columns; a column frozen with ❄ stays frozen.
+- **❄ in a column header** freezes that column and **moves it into the frozen block**: the player's
+  own frozen columns first in their usual order, then the ❄-frozen columns in the order they were
+  frozen. Every other column follows in its usual order. ❄ again unfreezes it and it goes back to its
+  place. Player stays frozen, as before. The choice is kept per event in the browser (`localStorage`,
+  `seeding:freeze2:<event>`, now in the order frozen), so a freeze saved before this change reads the
+  same: its columns were already a run from the left.
+- **The table re-lays out** when the frozen block changes (header, rows, pinned rows, the compare
+  panel's summary rows), and keeps the current sort. `lib/view/render.js` `columnsInOrder` takes the
+  app's frozen block as `ctx.colOrder`; `summaryHeadRow` and `summaryRow` use it, so a cell always sits
+  under its own header. The CLI view and both exports (CSV, Sheets) keep the usual column order.
+- Tests: `test/render.test.js` (the two "Amendment A6" tests). Checked by hand against the fake
+  start.gg in the browser on 2026-11-30: the menu stops at Tier; ❄ on Other games moved it past Other
+  series into the frozen block, with every row's cells aligned and a Region sort kept; "Seeded + Seed +
+  Team + Player" kept the ❄ columns frozen next to Player; unfreezing put them back; the compare panel
+  showed the same order, frozen the same way; no console errors.

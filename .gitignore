@@ -17,3 +17,13 @@ src-tauri/gen/
 /seeding-server.exe
 /app/seeding-server.exe
 project-path.txt
+
+# Local agent and tooling scratch: session worktrees, per-machine settings, design-review notes.
+.claude/worktrees/
+.claude/settings.local.json
+.impeccable/
+
+# Where the release scripts (scripts/release-check.js, updater-manifest.js) put the installer, its
+# signature and latest.json. Built in CI; a local run must not leave them one `git add` from public.
+dist/
+*.log

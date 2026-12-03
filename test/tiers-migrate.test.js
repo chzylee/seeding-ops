@@ -1,7 +1,7 @@
 'use strict';
 // lib/tiers-migrate.js and scripts/migrate-tiers.js — the T1 migration of registry/tiers.csv
 // (docs/design-tool.md, T1; dispatch-contract-tool.md, Acceptance 2). Offline. Every file written
-// here lives in this test's temp folder; the real registry/tiers.csv is only read.
+// here lives in this test's temp folder; no test reads the real registry/tiers.csv.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -16,7 +16,8 @@ const OLD_COLS = ['game_id', 'game_name', 'player_id', 'startgg_tag', 'sheet_tag
 const NEW_COLS = ['game_id', 'game_name', 'player_id', 'startgg_tag', 'sheet_tag', 'tier', 'notes', 'decided_on', 'last_reviewed_on', 'last_reviewed_tournament', 'source', 'sheet_region', 'sheet_placements', 'sheet_notes'];
 // Build C (Amendment A1.1): the discriminator column right after player_id.
 const C_COLS = [...NEW_COLS.slice(0, 3), 'discriminator', ...NEW_COLS.slice(3)];
-const REAL = path.join(__dirname, '..', 'registry', 'tiers.csv');
+const FIXTURE = path.join(__dirname, 'fixtures', 'tiers-current.csv');
+const { TIER_COLS } = require('../lib/view/data');
 const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
 
 // A file with the real registry/tiers.csv's shape as of the Eclipse snapshot (commit 643a698):
@@ -134,45 +135,17 @@ test('scripts/migrate-tiers.js on a copy: keeps a .bak of the original, migrates
   assert.ok(logs.every((l) => !/Kouryuu|ナナシ/.test(l)), 'prints counts, never row contents');
 });
 
-// The real registry/tiers.csv, read only. Before the one-time migration it must migrate cleanly
-// with the counts the spec states; after it, it must be in the T1 shape and a re-run must be a
-// no-op. (Its review values change with use, so only the shape is pinned once migrated.)
-test('the real registry/tiers.csv: pre-T1 it migrates with 712 rows / 107 backfilled; once migrated it is T1-shaped and a re-run is a no-op', () => {
-  const real = fs.readFileSync(REAL, 'utf8');
-  const head = rawRows(real).head;
-  if (head.includes('justification')) {
-    const { stats } = migrateTiersT1(real);
-    assert.deepStrictEqual(stats, { rows: 712, app: 107, backfilled: 107, columnsBefore: 13, columnsAfter: 14 });
-  } else if (!head.includes('discriminator')) {
-    // T1-shaped, before build C's one-time discriminator migration.
-    assert.deepStrictEqual(head, NEW_COLS);
-    const again = migrateTiersT1(real);
-    assert.strictEqual(again.changed, false);
-    assert.strictEqual(again.text, real);
-    assert.ok(real.startsWith(BOM));
-    assert.deepStrictEqual(rawRows(migrateTiersDiscriminator(real).text).head, C_COLS);
-  } else {
-    // Build C: the current shape. Both migrations are no-ops on it.
-    assert.deepStrictEqual(head, C_COLS);
-    const again = migrateTiers(real);
-    assert.strictEqual(again.changed, false);
-    assert.strictEqual(again.text, real);
-    assert.ok(real.startsWith(BOM));
-  }
-  // While the pre-migration copy is kept (until the closing review approves; it is not committed),
-  // it must still be the file the migration started from: 712 rows, 107 app rows backfilled.
-  const bak = `${REAL}.bak`;
-  if (fs.existsSync(bak)) {
-    const bakText = fs.readFileSync(bak, 'utf8');
-    if (rawRows(bakText).head.includes('justification')) {
-      const fromBak = migrateTiersT1(bakText);
-      assert.deepStrictEqual(fromBak.stats, { rows: 712, app: 107, backfilled: 107, columnsBefore: 13, columnsAfter: 14 });
-    } else {
-      // Build C's .bak: the T1-shaped file the discriminator migration started from.
-      assert.deepStrictEqual(rawRows(bakText).head, NEW_COLS);
-      assert.deepStrictEqual(migrateTiersDiscriminator(bakText).stats, { rows: 712, columnsBefore: 14, columnsAfter: 15 });
-    }
-  }
+// A small tiers file in the current shape (test/fixtures/tiers-current.csv: BOM, every field
+// quoted, the app's own TIER_COLS, a newline inside a field, two games). The real
+// registry/tiers.csv is Noah's working data and changes with use, so no test reads it.
+test('a tiers file in the current shape (discriminator and alias columns): both migrations are no-ops on it', () => {
+  const cur = fs.readFileSync(FIXTURE, 'utf8');
+  assert.deepStrictEqual(rawRows(cur).head, TIER_COLS, 'the fixture has the columns the app writes');
+  assert.strictEqual(rawRows(cur).rows.length, 4);
+  const again = migrateTiers(cur);
+  assert.strictEqual(again.changed, false);
+  assert.strictEqual(again.text, cur);
+  assert.ok(cur.startsWith(BOM) && !cur.startsWith(BOM + BOM));
 });
 
 // ---- Build C (dispatch-contract-tool-c.md, Acceptance 2): the discriminator column ----------------

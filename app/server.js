@@ -32,7 +32,9 @@
 //   POST /api/t/<t>/schedule/refresh          [?only=seeds] the schedule pull, through the queue
 //   GET  /api/t/<t>/g/<game>/data             one tab's view model
 //   GET  /api/t/<t>/g/<game>/export.csv       the tab's summary for Google Sheets (also POST { order })
-//   GET  /api/t/<t>/g/<game>/seeds.csv        [?order=<player ids>] seeds in seed order (no start.gg request; also POST { order })
+//   GET  /api/t/<t>/g/<game>/seeds.csv        [?order=<player ids>] seeds in seed order (no start.gg request; also POST { order };
+//                                             POST { event, seeding, list: true } is the seeding list's export: that event's seeds only)
+//   GET  /t/<t>/seed?game=<id>&event=<slug>   the seeding list's page (Amendment A7)
 //   GET  /api/token[?check=1]                 who is signed in to start.gg; POST { token } saves one
 //   GET  /api/update                          this copy's version, whether it can install updates, and
 //                                             whether a job or push is running (busy)
@@ -105,6 +107,7 @@ const STATIC = {
   'update.js': [path.join(APP_DIR, 'public', 'update.js'), JS],
   'notices.js': [path.join(APP_DIR, 'public', 'notices.js'), JS],
   'tiers.js': [path.join(APP_DIR, 'public', 'tiers.js'), JS],
+  'seeding.js': [path.join(APP_DIR, 'public', 'seeding.js'), JS],
 };
 // The upload picker's game logos (config/games.json, copied from find-my-fgc), served as
 // /static/games/<file>: only files the config names, only image types, only under app/public/games.
@@ -123,6 +126,8 @@ for (const g of loadGames()) {
   if (IMAGE_TYPES[ext] && fs.existsSync(file)) STATIC[g.image] = [file, IMAGE_TYPES[ext]];
 }
 const PAGE = path.join(APP_DIR, 'public', 'tournament.html');
+// The seeding list (Amendment A7): its own window, or docked beside the table in an iframe.
+const SEED_PAGE = path.join(APP_DIR, 'public', 'seeding.html');
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -564,7 +569,7 @@ function createApp(opts = {}) {
       for (const slug of next) {
         const e = known.get(slug);
         if (!e) throw bad(400, `No event "${slug}" in this tournament.`);
-        if (!e.singles) throw bad(400, `${e.name} is not a singles event; only singles can be seeded.`);
+        if (!e.singles) throw bad(400, `${e.name} is a team event and can't be seeded.`);
       }
       const was = s.ticked || [];
       s.ticked = s.events.map((e) => e.slug).filter((slug) => next.includes(slug)); // catalog order
@@ -733,6 +738,14 @@ function createApp(opts = {}) {
         return send(res, 200, tournamentPage(), 'text/html; charset=utf-8');
       }
 
+      // The seeding list of one event (?game=<id>&event=<slug>; ?docked=1 inside the table's page).
+      m = /^\/t\/([^/]+)\/seed\/?$/.exec(p);
+      if (m && method === 'GET') {
+        if (!slug(m[1])) return notFound(res);
+        if (!pool.readState(pool.tournamentDir(outRoot, m[1]))) return send(res, 404, notAddedPage(m[1]), 'text/html; charset=utf-8');
+        return send(res, 200, fs.readFileSync(SEED_PAGE, 'utf8'), 'text/html; charset=utf-8');
+      }
+
       // Increment 2's event URL: redirect to the tournament page with that event's game selected,
       // only when out/<t>/ exists. Old out/<t>__<e>__<stamp>/ folders are never looked at.
       m = /^\/e\/([^/]+)\/([^/]+)\/?$/.exec(p);
@@ -898,7 +911,8 @@ function createApp(opts = {}) {
             return send(res, 200, csv, 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="${filename}"`, 'Content-Length': Buffer.byteLength(csv) });
           }
           const order = postedOrder || (url.searchParams.get('order') || '').split(',').filter((x) => /^\d+$/.test(x));
-          const { filename, csv } = data.seedsExport(src, { order, tiersFile, seeds });
+          // list: the seeding list's own export (Amendment A7): the event's seeds only, seed first.
+          const { filename, csv } = data.seedsExport(src, { order, tiersFile, seeds, list: posted.list === true });
           return send(res, 200, csv, 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="${filename}"` });
         }
         const getRoute = /^(\/status|\/schedule|\/g\/\d+\/(data|export\.csv|seeds\.csv))$/;

@@ -60,7 +60,7 @@ test('add a tournament: an event URL makes ONE synchronous events request; state
   // The picker is singles-only: a teams event cannot be ticked.
   const bad = await post(app, `${TAPI}/events`, { ticked: ['mbaacc-2v2'] });
   assert.strictEqual(bad.status, 400);
-  assert.match(bad.json().error, /not a singles event/);
+  assert.match(bad.json().error, /team event and can't be seeded/);
   assert.strictEqual((await post(app, `${TAPI}/events`, { ticked: ['nope'] })).status, 400);
   const ok = await post(app, `${TAPI}/events`, { ticked: [E2_SLUG, E_SLUG] });
   // Build B pass 3 (D2-1): the response also names the added events and says whether a pull was queued.
@@ -124,8 +124,10 @@ test('Amendment A5: a new tournament\'s teams-event link ticks nothing and pulls
 test('Amendment A5: the tournament page carries Select all in the picker; Pull waits for a tick; ?tick and ?pick are read once', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'app', 'public', 'tournament.html'), 'utf8');
   const js = fs.readFileSync(path.join(__dirname, '..', 'app', 'public', 'tournament.js'), 'utf8');
-  assert.match(html, /<details id="eventsBox"[\s\S]*id="pickAll"[\s\S]*id="picker"/, 'Select all sits in the picker, above the events');
-  assert.match(js, /\$\('pullFirst'\)\.disabled = !on/, 'Pull is disabled while nothing is ticked');
+  assert.match(html, /<dialog id="eventsDlg"[\s\S]*id="pickAll"[\s\S]*id="picker"[\s\S]*id="pickerSave"/, 'Select all sits in the picker, above the events, in the Seeded events modal');
+  assert.match(html, /<div class="title-actions">\s*<button id="eventsOpen"[^>]*>Seeded events<\/button>/, 'the modal opens from a button on the title line');
+  assert.doesNotMatch(html, /<details id="eventsBox"/, 'the collapsible is gone');
+  assert.match(js, /if \(!isUpload\(\) && info && !info\.pull && !pulling\) \$\('pickerSave'\)\.disabled = !on;/, 'before the first pull, the modal\'s Pull is disabled while nothing is ticked');
   assert.match(js, /all\.indeterminate = on > 0 && on < boxes\.length/);
   assert.match(js, /history\.replaceState/, 'a reload shows what is saved, not the link\'s pre-tick');
 });

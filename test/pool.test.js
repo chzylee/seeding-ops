@@ -428,7 +428,7 @@ test('D2-1: ticking a new event while a job runs saves the tick, queues the incr
   assert.deepStrictEqual(d.players.map((p) => p.player_id).sort(), ['101', '108', '116']);
   // The page's status line and polling know the queued state.
   const js = fs.readFileSync(path.join(__dirname, '..', 'app', 'public', 'tournament.js'), 'utf8');
-  assert.match(js, /ticked; pulling \$\{[^}]+\} players after the current job/);
+  assert.match(js, /selected; pulling \$\{[^}]+\} players after the current job/);
   assert.match(js, /st\.running \|\| st\.busy \|\| st\.queued/);
 });
 

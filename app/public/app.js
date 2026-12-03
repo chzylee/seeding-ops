@@ -7,7 +7,8 @@
 //   - ⇅ Compare opens the lower half: two players' summary rows, events both entered, series side by side.
 //   - Refresh re-pulls the tournament on the server; this tab polls /status and shows the new pull when
 //     it lands (the pull is swapped in through out/<t>/current, so it is never half new).
-//   - Export seeds CSV numbers the table's current order by tier; Push to start.gg runs a dry run first.
+//   - The Seed column is read-only: seeds are arranged in the seeding list (seeding.js), docked on the
+//     right by the Seeding button or in its own window. Export to CSV writes this table.
 (function () {
   'use strict';
   const M = window.SeedModel, R = window.SeedRender;
@@ -92,8 +93,7 @@
     }, 0));
     renderDetails(samePlayers ? rendered : []);
     fillPickers();
-    renderSeedBar();
-    redrawPush();
+    $('seedingToggle').disabled = !seedEvent;
     if (cmp.on) renderCompare();
     if (scroll) { pane.scrollTop = scroll.top; pane.scrollLeft = scroll.left; }
     showStatus(model.status);
@@ -173,18 +173,17 @@
     if (btn) btn.focus({ preventScroll: true });
   }
 
-  // ---- Seeds (docs/design-tool.md, Amendment A2.3) ------------------------------------------------
-  // The Seed column numbers one event's entrants (the tab's first event; a select picks another when
-  // the tab has several). Nothing arranged: tier order (lib/view/model.js seedOrder 'tiers', the
-  // table's own tie-break), recomputed after every tier edit. A drag, or the arrow keys on a row's ⠿
-  // handle, arranges it: the whole order is saved for the event at once, every move (no debounce),
-  // through one serialized chain (seedWrites), and is what the push posts. Rows stay draggable while
-  // the push panel is open and after a push; an open dry run is redrawn after every move.
+  // ---- Seeds (docs/design-tool.md, Amendments A2.3 and A7) ------------------------------------------
+  // The Seed column shows one event's SAVED seed order, read-only: the saved arrangement, else tier
+  // order (lib/view/model.js seedOrder 'tiers', the table's own tie-break), recomputed after every tier
+  // edit. Seeds are arranged in the seeding list (app/public/seeding.js): docked beside this table by
+  // the Seeding button, or in a window of its own. That list tells this page when an order was saved,
+  // which event it shows (the column follows it) and which player to show.
   let seedEvent = null;           // the event slug the Seed column shows
   let seedState = null;           // { mode, order, at } for that event (M.seedOrder)
-  let seedWrites = Promise.resolve();
   let sortedBy = null;            // null: the table is in its first order (the seed order); else { key, dir }
   const SEED_EVENT_KEY = `seeding:seedEvent:${SLUG}`;
+  const enc = encodeURIComponent;
   const seedEvents = () => (vm && vm.seeding && vm.seeding.events) || [];
   const seedInfo = (slug = seedEvent) => seedEvents().find((e) => e.slug === slug) || null;
   const tierOfId = (id) => (ctx && ctx.notes[id] && Number.isFinite(ctx.notes[id].tier) ? ctx.notes[id].tier : null);
@@ -193,9 +192,6 @@
     const evs = seedEvents();
     const want = store.get(SEED_EVENT_KEY, null);
     seedEvent = evs.some((e) => e.slug === want) ? want : (evs[0] ? evs[0].slug : null);
-    const sel = $('seedEvent');
-    sel.innerHTML = evs.map((e) => `<option value="${R.esc(e.slug)}"${e.slug === seedEvent ? ' selected' : ''}>${R.esc(e.name)}</option>`).join('');
-    $('seedEventWrap').hidden = evs.length < 2;
   }
   function computeSeeds() {
     const ev = seedInfo();
@@ -212,35 +208,12 @@
     const inIt = new Set(seedState.order);
     return [...seedState.order.map((id) => byId.get(id)), ...base.filter((p) => !inIt.has(String(p.player_id)))];
   }
-  // The seeding a push uses for one event, as the page shows it right now (ev.saved is updated on
-  // every move before the save is sent).
-  // Noah, 2026-11-07: "push should prepare the seed column and then send what was finalized": the
-  // column is sent in both modes, tier order included, so what is posted is the column on screen.
-  function currentSeeding(slug) {
-    const ev = seedInfo(slug);
-    if (!ev) return { mode: 'tiers' };
-    const so = M.seedOrder(entrantsOf(ev), ev.saved);
-    return { mode: so.mode, order: so.order };
-  }
-  function renderSeedBar() {
-    const has = !!seedState;
-    $('seedMode').hidden = !has; $('seedSort').hidden = !has;
-    if (!has) { $('seedReset').hidden = true; return; }
-    const arranged = seedState.mode === 'arranged';
-    const when = arranged && seedState.at ? new Date(seedState.at).toLocaleString() : '';
-    $('seedMode').textContent = arranged ? 'Seeds: arranged by hand' : 'Seeds: tier order';
-    $('seedMode').classList.toggle('arranged', arranged);
-    $('seedMode').title = arranged
-      ? `Push to start.gg posts this order exactly${when ? ` (saved ${when})` : ''}. New registrants slot in by tier; withdrawn ones close the gap.`
-      : 'Nothing arranged: seeds follow tiers (by tag within a tier) and move when a tier changes. Push to start.gg posts this column as it stands. Drag a row by its ⠿ handle (or focus it and use the arrow keys) to arrange it.';
-    $('seedReset').hidden = !arranged;
-  }
   // The Seed cells, every row (and the compare panel), after the numbers change; in seed order the
   // rows move too.
   function refreshSeeds() {
     for (const td of table.querySelectorAll('tbody tr[data-pid] > td.seed')) {
       const p = byId.get(td.parentElement.dataset.pid);
-      if (p) td.outerHTML = R.seedCell(p, ctx, { app: true });
+      if (p) td.outerHTML = R.seedCell(p, ctx);
     }
     if (!sortedBy) {
       ordered = seedOrdered();
@@ -253,171 +226,82 @@
     layoutPins();
     if (cmp.on) renderCompare();
   }
-  // Moving needs the rows on screen in seed order; any other sort is undone first. (Sorting by the Seed
-  // header, ascending, IS the seed order: sortSummary sets sortedBy back to null for it.)
-  function ensureSeedOrder() {
-    if (!sortedBy) return;
-    markSorted(thead.rows[0], null);
-    sortedBy = null;
-    refreshSeeds();
-  }
-  function announce(id) {
-    const n = ctx.seeds && ctx.seeds.get(String(id));
-    const p = byId.get(String(id));
-    $('seedLive').textContent = n ? `${p ? p.gamer_tag : id}: seed ${n} of ${ctx.seeds.size}` : '';
-  }
-  // Every write of the column (a move, a reset, the post) goes through this one chain, in order, each
-  // carrying the rev it builds on (`base`), this page's id and its write number (lib/seeding.js): this
-  // page's last write wins, and a change made in another window is never overwritten silently.
-  const CLIENT = `p${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
-  let writeSeq = 0;
-  let seedGeneration = 0;   // bumped when the page adopts another window's order: older queued writes are dropped
-  const stamp = (slug) => { const ev = seedInfo(slug); return { base: ev ? ev.rev || 0 : 0, client: CLIENT, seq: ++writeSeq }; };
-  function enqueueSeedWrite(job) {
-    const gen = seedGeneration;
-    const run = seedWrites.then(() => (gen === seedGeneration ? job() : undefined));
-    seedWrites = run.catch(() => {});
-    return run;
-  }
-  // Another window changed this event's column: show its order here (nothing of this page's was saved).
-  function adoptSeeding(slug, current, why) {
-    const ev = seedInfo(slug);
-    if (!ev || !current) return;
-    seedGeneration++;
-    ev.saved = current.saved || null;
-    ev.rev = current.rev;
-    if (slug === seedEvent) { computeSeeds(); refreshSeeds(); renderSeedBar(); }
-    redrawPush();
-    showNote(why, { err: true });
-  }
-  function saveSeeds(body) {
-    const slug = seedEvent;
-    return enqueueSeedWrite(async () => {
-      const r = await postJson(api('seeds'), { event: slug, ...body, ...stamp(slug) });
-      const ev = seedInfo(slug);
-      if (!r.ok) {
-        if (r.body && r.body.failure === 'seed-conflict') { adoptSeeding(slug, r.body.current, `Seed order not saved: ${r.body.error}`); return; }
-        showNote(`Seed order not saved: ${r.body.error || 'error'}`, { err: true });
-        return;
-      }
-      if (ev) ev.rev = r.body.rev;
-      // Only the save time comes back into the page: a later move's order is already in ev.saved.
-      if (ev && ev.saved && r.body.saved && ev.saved.order.join(',') === r.body.saved.order.join(',')) ev.saved.at = r.body.saved.at;
-      if (slug === seedEvent) { computeSeeds(); renderSeedBar(); }
-    });
-  }
-  function applySeedMove(id, targetId, where) {
-    const ev = seedInfo();
-    if (!seedState || !ev) return;
-    const next = M.moveSeed(seedState.order, id, targetId, where);
-    if (next.join(',') === seedState.order.join(',')) return;
-    ev.saved = { order: next, at: new Date().toISOString() };
-    computeSeeds();
-    refreshSeeds();
-    renderSeedBar();
-    announce(id);
-    saveSeeds({ mode: 'arranged', order: next });
-    redrawPush();
-  }
-  function focusHandle(id) {
-    const b = table.querySelector(`tbody tr[data-pid="${CSS.escape(String(id))}"] button.drag`);
-    if (!b) return;
-    b.focus({ preventScroll: true });
-    const tr = b.closest('tr');
-    if (tr) tr.scrollIntoView({ block: 'nearest' });
-  }
-  // Keyboard reordering on the ⠿ handle (WAI-ARIA practice for a reorderable list): Arrow Up / Down
-  // one row, Page Up / Down ten, Home / End to the first / last seed; focus stays on the moved row.
-  const MOVE_KEYS = { 'ArrowUp': -1, 'ArrowDown': 1, 'PageUp': -10, 'PageDown': 10, 'Home': -Infinity, 'End': Infinity };
-  function onHandleKey(ev) {
-    const btn = ev.target.closest && ev.target.closest('button.drag');
-    if (!btn || !(ev.key in MOVE_KEYS) || ev.altKey || ev.ctrlKey || ev.metaKey) return;
-    ev.preventDefault();
-    const id = btn.closest('tr').dataset.pid;   // read before ensureSeedOrder redraws the Seed cells
-    ensureSeedOrder();
-    const vis = seedState.order;   // every seeded row is shown, so a move steps over each
-    const i = vis.indexOf(id);
-    if (i < 0) return;
-    const step = MOVE_KEYS[ev.key];
-    const j = Math.max(0, Math.min(vis.length - 1, Number.isFinite(step) ? i + step : step > 0 ? vis.length - 1 : 0));
-    if (j !== i) applySeedMove(id, vis[j], j > i ? 'after' : 'before');
-    focusHandle(id);
-  }
-  table.addEventListener('keydown', onHandleKey);
-  // Drag with the pointer (pointer events, not HTML5 drag-and-drop, so it works the same in the
-  // desktop app's webview and in a browser): press the handle, move, release. A line shows where the
-  // row lands; the table scrolls near its edges.
-  let drag = null;
-  function dropTargets() {
-    return [...table.querySelectorAll('tbody tr[data-pid]')].filter((tr) => tr.querySelector('button.drag') && tr.getClientRects().length && tr.dataset.pid !== drag.id);
-  }
-  function clearDropMark() { for (const tr of table.querySelectorAll('tr.drop-before, tr.drop-after')) tr.classList.remove('drop-before', 'drop-after'); }
-  table.addEventListener('pointerdown', (ev) => {
-    const btn = ev.target.closest('button.drag');
-    if (!btn || ev.button !== 0) return;
-    ev.preventDefault();
-    const pid = btn.closest('tr').dataset.pid;   // read before ensureSeedOrder redraws the Seed cells
-    ensureSeedOrder();
-    const tr = table.querySelector(`tbody tr[data-pid="${CSS.escape(pid)}"]`);
-    const handle = tr.querySelector('button.drag');
-    drag = { id: tr.dataset.pid, tr, target: null, where: null };
-    try { handle.setPointerCapture(ev.pointerId); } catch { /* the move still works while the pointer stays over the table */ }
-    tr.classList.add('dragging');
-    document.body.classList.add('seed-dragging');
-    handle.focus({ preventScroll: true });
-  });
-  table.addEventListener('pointermove', (ev) => {
-    if (!drag) return;
-    const y = ev.clientY;
-    const box = pane.getBoundingClientRect();
-    if (y < box.top + 48) pane.scrollTop -= 14; else if (y > box.bottom - 48) pane.scrollTop += 14;
-    let hit = null;
-    for (const tr of dropTargets()) {
-      const r = tr.getBoundingClientRect();
-      if (y >= r.top && y < r.bottom) { hit = { tr, where: y < r.top + r.height / 2 ? 'before' : 'after' }; break; }
-    }
-    clearDropMark();
-    if (!hit) { drag.target = null; return; }
-    drag.target = hit.tr.dataset.pid; drag.where = hit.where;
-    hit.tr.classList.add(hit.where === 'before' ? 'drop-before' : 'drop-after');
-  });
-  function endDrag(commit) {
-    if (!drag) return;
-    const { id, tr, target, where } = drag;
-    drag = null;
-    clearDropMark();
-    tr.classList.remove('dragging');
-    document.body.classList.remove('seed-dragging');
-    if (commit && target) applySeedMove(id, target, where);
-    focusHandle(id);
-  }
-  table.addEventListener('pointerup', () => endDrag(true));
-  table.addEventListener('pointercancel', () => endDrag(false));
-  document.addEventListener('keydown', (ev) => { if (drag && ev.key === 'Escape') endDrag(false); });
-  $('seedSort').addEventListener('click', () => {
-    const th = thead.querySelector('th[data-col="seed"]');
-    markSorted(thead.rows[0], th, 1);
-    sortedBy = null;
-    refreshSeeds();
-  });
-  $('seedReset').addEventListener('click', () => {
-    const ev = seedInfo();
-    if (!ev || !ev.saved) return;
-    if (!window.confirm(`Reset the seeds of ${ev.name} to tier order?\n\nYour arranged order for this event is discarded; seeds follow tiers again (by tag within a tier), and that is what the push posts.`)) return;
-    ev.saved = null;
-    computeSeeds();
-    refreshSeeds();
-    renderSeedBar();
-    saveSeeds({ mode: 'tiers' });
-    redrawPush();
-    showNote(`${ev.name}: seeds reset to tier order.`);
-  });
-  $('seedEvent').addEventListener('change', (ev) => {
-    seedEvent = ev.target.value;
+  function showSeedEvent(slug) {
+    if (slug === seedEvent || !seedInfo(slug)) return;
+    seedEvent = slug;
     store.set(SEED_EVENT_KEY, seedEvent);
     computeSeeds();
     refreshSeeds();
-    renderSeedBar();
+  }
+
+  // The other windows of this tournament, over a BroadcastChannel (a seeding list, docked or not).
+  let chan = null;
+  try { if (typeof BroadcastChannel === 'function') chan = new BroadcastChannel(`seeding:${T}`); } catch { chan = null; }
+  const tell = (msg) => { if (chan) { try { chan.postMessage(msg); } catch { /* the other windows just miss it */ } } };
+  const answered = new Set();   // "show this player" requests another table window already took
+  if (chan) {
+    chan.onmessage = (e) => {
+      const m = e.data || {};
+      if (m.type === 'shown') { answered.add(m.nonce); return; }
+      if (m.type === 'show-player') {
+        if (String(m.game) === G) { tell({ type: 'shown', nonce: m.nonce }); showRow(String(m.id)); return; }
+        // Another game's player: a table on that tab answers first; if none does, this one goes there.
+        setTimeout(() => {
+          if (answered.has(m.nonce)) return;
+          tell({ type: 'shown', nonce: m.nonce });
+          location.href = `/t/${enc(T)}?tab=${enc(m.game)}&player=${enc(m.id)}`;
+        }, 150);
+        return;
+      }
+      if (String(m.game) !== G) return;
+      if (m.type === 'seeding-open') { showSeedEvent(m.event); if (!m.docked) { popOpen = true; syncDockBtn(); } }
+      // A list in its own window closed: ask who is left (another one answers with seeding-open).
+      else if (m.type === 'seeding-closed' && !m.docked) { popOpen = false; syncDockBtn(); tell({ type: 'seeding-ping', game: G }); }
+      else if (m.type === 'seeds-saved') {
+        const ev = seedInfo(m.event);
+        if (!ev) return;
+        ev.saved = m.saved || null;
+        ev.rev = m.rev;
+        if (m.event === seedEvent) { computeSeeds(); refreshSeeds(); }
+      }
+    };
+  }
+
+  // The seeding list docked on the right: app/public/seeding.html?docked=1 in an iframe. The list has
+  // its own Close and Pop out; it asks about unsaved changes itself, then tells this page to let go.
+  const dock = $('seedDock'), frame = $('seedFrame'), dockBtn = $('seedingToggle');
+  const DOCK_KEY = `seeding:dock:${SLUG}`;
+  let dockDirty = false;
+  let popOpen = false;   // a seeding list of this game is open in a window of its own
+  // The Seeding button is filled while a list is open, docked here or in its own window.
+  function syncDockBtn() { dockBtn.classList.toggle('on', !dock.hidden || popOpen); }
+  function setDock(on) {
+    if (on && !seedEvent) return;
+    dock.hidden = !on;
+    document.body.classList.toggle('has-dock', on);
+    dockBtn.setAttribute('aria-pressed', String(on));
+    syncDockBtn();
+    frame.src = on ? `/t/${enc(T)}/seed?game=${enc(G)}&event=${enc(seedEvent)}&docked=1` : 'about:blank';
+    if (!on) dockDirty = false;
+    store.set(DOCK_KEY, on);
+    window.dispatchEvent(new Event('resize'));   // re-measure frozen columns, pinned rows and the compare panel
+  }
+  dockBtn.addEventListener('click', () => {
+    if (dock.hidden) { setDock(true); return; }
+    try { frame.contentWindow.postMessage({ type: 'seeding-dock', action: 'request-close' }, location.origin); } catch { setDock(false); }
+  });
+  window.addEventListener('message', (e) => {
+    if (e.origin !== location.origin || !frame.contentWindow || e.source !== frame.contentWindow) return;
+    const m = e.data || {};
+    if (m.type !== 'seeding-dock') return;
+    if (m.action === 'close') setDock(false);
+    else if (m.action === 'dirty') dockDirty = !!m.dirty;
+  });
+  // Leaving this page (another tab, a reload) would drop the docked list's unsaved changes: the browser asks.
+  window.addEventListener('beforeunload', (e) => {
+    if (!dockDirty || dock.hidden) return;
+    e.preventDefault();
+    e.returnValue = '';
   });
 
   // ---- Freeze columns --------------------------------------------------------------------------
@@ -887,9 +771,9 @@
   }
   async function fetchCsvWithProgress(url, onProgress, order) {
     // The table order goes in the body: every registrant's id does not fit in a URL (431 past ~2000).
-    // A2.3: so do the event the Seed column shows and that column as it stands, so the export's Seed
-    // numbers are the column's (multi-event tabs included).
-    const body = seedEvent ? { order, event: seedEvent, seeding: currentSeeding(seedEvent) } : { order };
+    // A2.3: so does the event the Seed column shows, so the export's Seed numbers are the column's (the
+    // event's saved order; multi-event tabs included).
+    const body = seedEvent ? { order, event: seedEvent } : { order };
     const res = await fetch(url, { method: 'POST', cache: 'no-store', headers: { 'X-Seeding-App': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (!res.ok) throw new Error(`The server answered ${res.status}.`);
     const total = Number(res.headers.get('Content-Length')) || 0;
@@ -931,121 +815,6 @@
     } finally { $('exportCsv').disabled = false; }
   });
 
-  // ---- Push to start.gg (docs/design-tool.md, Outputs 2): dry run first, always --------------------
-  // A dry run reads the phase's seeds (start.gg's current order) and shows current -> proposed. The
-  // post needs a click on that dry run and a confirm; the server re-reads the seeds and refuses if
-  // anything changed since (the fingerprint). Failures are one status line, no retry.
-  const pushPanel = $('push');
-  let dry = null;
-  function pushLine(text, err) { const el = $('pushStatus'); el.textContent = text || ''; el.classList.toggle('err', !!err); }
-  function renderPushEvents() {
-    $('pushEvents').innerHTML = (TAB.events || []).map((slug) => {
-      const ev = (TAB.eventInfo || {})[slug] || { name: slug };
-      return `<button type="button" class="push-dry" data-e="${R.esc(slug)}">Dry run: ${R.esc(ev.name)}</button>`;
-    }).join('');
-  }
-  function setPush(on) {
-    pushPanel.hidden = !on;
-    $('pushToggle').setAttribute('aria-pressed', String(on));
-    if (on) renderPushEvents();
-  }
-  $('pushToggle').addEventListener('click', () => setPush(pushPanel.hidden));
-  $('pushClose').addEventListener('click', () => setPush(false));
-  async function postJson(url, body) {
-    let res, out;
-    try {
-      res = await fetch(url, { method: 'POST', headers: { 'X-Seeding-App': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
-      out = await res.json().catch(() => ({}));
-    } catch (err) { return { ok: false, body: { error: err.message } }; }
-    return { ok: res.ok, body: out };
-  }
-  // A2.3 (Noah, 2026-11-06: rows stay draggable right up to the push). The dry run sends the order on
-  // screen and is redrawn in the page after every move or tier edit (M.pushPlan over the dry run's
-  // entries: start.gg's seeds, with this page's tiers), so it never shows a stale order and dragging
-  // is never paused. Post waits for every seed save in flight, then sends the order as it is at the
-  // click; the server saves it and posts it. After a post the panel stays: drag and post again.
-  const postButton = () => `<p><button type="button" id="pushPost" class="danger">Post this seeding to start.gg</button> <span class="dim">Sets all ${dry.summary.seeds} seeds of phase "${R.esc(dry.phase.name || dry.phase.id)}" as proposed, in the order shown when you click.</span></p>`;
-  async function runDry(e) {
-    dry = null;
-    pushLine(`Dry run for ${e}: reading start.gg's seeds…`);
-    $('pushBody').innerHTML = '';
-    await seedWrites;
-    const r = await postJson(tapi(`push/${encodeURIComponent(e)}/dry-run`), { seeding: currentSeeding(e) });
-    if (!r.ok) { pushLine(r.body.error || 'Dry run failed.', true); return; }
-    dry = r.body;
-    pushLine(`Dry run: ${dry.event.name}, phase "${dry.phase.name || dry.phase.id}". Nothing has been sent.`);
-    redrawPush();
-  }
-  // The dry run's start.gg seeds with the tiers this page shows now (a tier edited since the dry run).
-  function liveEntries(entries) {
-    return entries.map((e) => (e.mappable && byId.has(String(e.player_id)) ? { ...e, tier: tierOfId(String(e.player_id)) } : e));
-  }
-  // The dry run, drawn from the Seed column as it stands (M.pushPlan over start.gg's seeds): after every
-  // move, tier edit, reset or adopted change, so it is never stale and dragging is never paused.
-  function redrawPush() {
-    if (!dry || !dry.entries || pushPanel.hidden) return;
-    const s = currentSeeding(dry.event.slug);
-    const plan = M.pushPlan(liveEntries(dry.entries), { order: s.order, mode: s.mode });
-    dry = { ...dry, mode: plan.mode, rows: plan.rows, summary: plan.summary };
-    const keep = document.activeElement && document.activeElement.id === 'pushPost';
-    const disabled = $('pushPost') && $('pushPost').disabled;
-    $('pushBody').innerHTML = R.pushDiffTable(dry) + postButton();
-    if (disabled) $('pushPost').disabled = true;
-    if (keep) $('pushPost').focus({ preventScroll: true });
-  }
-  async function postSeeding() {
-    if (!dry) return;
-    const slug = dry.event.slug;
-    const btn = $('pushPost');
-    if (btn) btn.disabled = true;
-    await seedWrites;   // every drag saved, in order, before anything is posted
-    redrawPush();       // the confirm counts from the column as it is now
-    const flagged = dry.summary.crosses_tier ? ` ${dry.summary.crosses_tier} seed(s) move across a tier boundary relative to start.gg's current order: a conflict fix made by hand there would be reverted.` : '';
-    const order = dry.mode === 'arranged' ? 'your arranged seed order' : 'tier order';
-    if (!window.confirm(`Post the Seed column for ${dry.event.name} (phase "${dry.phase.name || dry.phase.id}") to start.gg, in ${order}?${flagged}`)) { if ($('pushPost')) $('pushPost').disabled = false; return; }
-    pushLine('Posting to start.gg…');
-    // The post is one more write of the column, on the same chain: a drag made while it is on its way
-    // is saved after it, so the page's last write wins. The column and the dry run are read here, after
-    // the confirm: what is posted is what is on screen at the click, and the server checks the plan.
-    const r = await enqueueSeedWrite(async () => {
-      redrawPush();
-      return postJson(tapi(`push/${encodeURIComponent(slug)}/post`), { fingerprint: dry.fingerprint, confirm: true, seeding: { ...currentSeeding(slug), ...stamp(slug) }, proposed: M.proposedPairs(dry.rows) });
-    });
-    if (!r) { pushLine('Not posted: the seed order changed in another window. Check the column and post again.', true); if ($('pushPost')) $('pushPost').disabled = false; return; }
-    const ev = seedInfo(slug);
-    if (r.body && r.body.seeding && ev) ev.rev = r.body.seeding.rev;
-    if (!r.ok) {
-      const f = r.body && r.body.failure;
-      if (f === 'seed-conflict') { adoptSeeding(slug, r.body.current, 'Not posted: the seed order was changed in another window. This page now shows that order; check it and post again.'); pushLine('Not posted: the seed order was changed in another window.', true); if ($('pushPost')) $('pushPost').disabled = false; return; }
-      if (f === 'not-as-shown' && r.body.dry) {
-        // The server's plan differs from the one drawn here (a tier changed elsewhere): its seeds and
-        // tiers replace the dry run's, which is redrawn; nothing was posted.
-        dry = { ...dry, entries: r.body.dry.entries, fingerprint: r.body.dry.fingerprint };
-        redrawPush();
-        if ($('pushPost')) $('pushPost').disabled = false;
-        pushLine(r.body.error, true);
-        return;
-      }
-      if (f === 'stale') {
-        // start.gg's side changed (not this page's order): a fresh dry run, then Noah posts again.
-        await runDry(slug);
-        pushLine('start.gg\'s seeding changed since the dry run, so nothing was posted. This is a fresh dry run: check it and post again.', true);
-        return;
-      }
-      pushLine(r.body.error || 'Not posted.', true); if ($('pushPost')) $('pushPost').disabled = false; return;
-    }
-    // start.gg now has the posted order: the dry run's "current" becomes it, so a re-push needs no new dry run.
-    dry = { ...dry, entries: r.body.entries, fingerprint: r.body.fingerprint };
-    redrawPush();
-    if ($('pushPost')) $('pushPost').disabled = false;   // a re-push is one click away
-    pushLine(`Posted: ${r.body.seed_count} seeds for ${dry.event.name} in ${r.body.seed_order === 'arranged' ? 'your arranged order' : 'tier order'} at ${new Date(r.body.at).toLocaleString()}. Recorded in this tournament's pushes. Rows stay draggable: drag and post again to update start.gg.`);
-  }
-  pushPanel.addEventListener('click', (ev) => {
-    const d = ev.target.closest('button.push-dry');
-    if (d) { runDry(d.dataset.e); return; }
-    if (ev.target.closest('#pushPost')) postSeeding();
-  });
-
   // ---- Sorting the summary: click a header (again to reverse). Pinned rows stay put. ------------
   // Cells carry data-v (lib/view/render.js): tier number, tag/region text, or best placement /
   // field size for majors/series (lower = better). Tier sorts high-first on the first click.
@@ -1056,7 +825,7 @@
     const first = key === 'tier' ? -1 : 1;
     const dir = th.dataset.dir ? -Number(th.dataset.dir) : first;
     markSorted(thead.rows[0], th, dir);
-    // A2.3: Seed ascending is the seed order itself (the order rows move in when dragged).
+    // A2.3: Seed ascending is the seed order itself (the table's first order).
     if (key === 'seed' && dir === 1) { sortedBy = null; refreshSeeds(); return; }
     sortedBy = { key, dir };
     const val = (tr) => { const c = tr.cells[i]; return c && c.dataset.v != null ? c.dataset.v : (c ? c.innerText : ''); };
@@ -1136,13 +905,12 @@
       // A1.2: a write that linked the row (both ids written) ends the tag-only color.
       tag_only: body.linked ? undefined : n.tag_only };
     ctx.hasTiers = true;
-    // A2.3: in tier order a tier edit moves the player's seed (an arranged order keeps its place).
+    // A2.3: in tier order a tier edit moves the player's seed (a saved arrangement keeps its place).
     computeSeeds();
     rerenderRow(pid, kind);
     if (kind === 'tier') {
       refreshSeeds();
-      renderSeedBar();
-      redrawPush();
+      tell({ type: 'tiers-changed', game: G });   // an open seeding list reads the tiers again
       const cell = table.querySelector(`tbody tr[data-pid="${CSS.escape(pid)}"] td[data-edit="tier"]`);
       if (cell && document.activeElement !== cell) { cell.focus({ preventScroll: true }); cell.scrollIntoView({ block: 'nearest' }); }
     }
@@ -1202,17 +970,19 @@
   });
 
   // ---- Jump to a player: type a tag, Enter (or pick from the list) scrolls to the row. ----------
-  function jumpTo(value) {
-    const r = resolve(value, true);
-    if (!r || !r.id) return false;
-    const tr = table.querySelector(`tbody tr[data-pid="${CSS.escape(r.id)}"]`);
+  // Scroll to a player's row and flash it (Jump to, and the seeding list's "Show in table").
+  function showRow(id, { focus = false } = {}) {
+    const tr = table.querySelector(`tbody tr[data-pid="${CSS.escape(String(id))}"]`);
     if (!tr) return false;
     tr.scrollIntoView({ block: 'center' });
     tr.classList.add('flash');
     setTimeout(() => tr.classList.remove('flash'), 1600);
-    const cell = tr.querySelector('td[data-edit="tier"]');
-    if (cell) cell.focus({ preventScroll: true });
+    if (focus) { const cell = tr.querySelector('td[data-edit="tier"]'); if (cell) cell.focus({ preventScroll: true }); }
     return true;
+  }
+  function jumpTo(value) {
+    const r = resolve(value, true);
+    return !!(r && r.id) && showRow(r.id, { focus: true });
   }
   const jump = $('jump');
   if (jump) {
@@ -1222,7 +992,13 @@
 
   // ---- Start --------------------------------------------------------------------------------------
   if (cmp.on) { compare.hidden = false; $('compareToggle').setAttribute('aria-pressed', 'true'); }
-  load().then(() => { if (cmp.on) renderCompare(); });
+  load().then(() => {
+    if (cmp.on) renderCompare();
+    if (!vm) return;
+    if (store.get(DOCK_KEY, false) === true) setDock(true);   // the docked list stays open across tabs and reloads
+    tell({ type: 'seeding-ping', game: G });                  // a list already open in its own window answers
+    if (TAB.jump) showRow(TAB.jump);                          // opened by "Show in table" (?player=<id>)
+  });
 }());
 
 // "Show team": hide or show the Team column (main table + compare panel). Per viewer, remembered.

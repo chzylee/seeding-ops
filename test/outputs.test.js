@@ -226,19 +226,22 @@ test('push failure modes are one status line, no retry: bracket started / phase 
   assert.strictEqual(r.json().failure, 'not-admin');
 });
 
-test('the page: posting needs a click on a dry run and a confirm, sends the fingerprint, and shows outcomes in the push status line; the export uses the table\'s order', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'app', 'public', 'app.js'), 'utf8');
+test('the seeding list: uploading needs the dry run in its dialog and its Upload click, sends the fingerprint, and shows outcomes in the dialog; the table pushes nothing', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'app', 'public', 'seeding.js'), 'utf8');
   const fn = (name) => { const i = src.indexOf(`function ${name}(`); assert.ok(i >= 0, name); return src.slice(i, src.indexOf('\n  }\n', i)); };
-  const postFn = fn('postSeeding');
-  assert.match(postFn, /if \(!dry\) return;/, 'no post without a dry run on the page');
-  assert.match(postFn, /window\.confirm\(/);
-  // What the post sends (the Seed column on screen at the click, and the dry run shown) is checked by
-  // running app.js against the server: test/seed-order-page.test.js.
-  assert.match(postFn, /pushLine\(r\.body\.error \|\| 'Not posted\.', true\)/);
-  assert.match(fn('redrawPush'), /R\.pushDiffTable\(dry\)/);
-  // Noah, 2026-10-30: one export; it carries the table's order to export.csv (the Seed column uses it).
-  // The export's order is checked by running app.js (test/export-order-script.test.js), not here.
-  assert.doesNotMatch(src, /seeds\.csv/, 'the seeds.csv button is gone from the page');
+  const postFn = fn('postUpload');
+  assert.match(postFn, /if \(!dry\) return;/, 'no post without a dry run in the dialog');
+  assert.match(postFn, /fingerprint: dry\.fingerprint, confirm: true/);
+  // What the post sends (the list as saved, and the dry run shown) is checked by running seeding.js
+  // against the server: test/seed-order-page.test.js.
+  assert.match(postFn, /upLine\(\(r\.body && r\.body\.error\) \|\| 'Not uploaded\.', true\)/);
+  assert.match(fn('drawDry'), /R\.pushDiffTable\(dry\)/);
+  assert.match(fn('upload'), /if \(dirty\(\) && !\(await save\(\)\)\) return;/, 'unsaved changes are saved before the dry run');
+  // Amendment A7: the table (app.js) keeps its one export and has no push; the seed list's own CSV is
+  // the seeding list's Export to CSV.
+  const app = fs.readFileSync(path.join(ROOT, 'app', 'public', 'app.js'), 'utf8');
+  assert.doesNotMatch(app, /seeds\.csv|dry-run|pushDiffTable/, 'the table has no seeds.csv button and no push');
+  assert.match(fn('exportCsv'), /api\('seeds\.csv'\)/);
 });
 
 // ---- Acceptance 13: build A follow-ups ---------------------------------------------------------------

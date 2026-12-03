@@ -6,7 +6,7 @@
 // Before the first pool exists the page shows the picker and a Pull button with status; no tabs.
 // Amendment A5: the picker has Select all, Pull waits for at least one tick, and the add flow can open
 // the picker with an event already ticked (?pick=1&tick=<event>) for a tournament already added.
-// An uploaded list (Amendment A1.3, info.source "upload") has one tab and no picker, no Push and no
+// An uploaded list (Amendment A1.3, info.source "upload") has one tab and no picker, no upload to start.gg and no
 // Schedule; its page shows the upload's summary (the newest one open the first time, then folded).
 (function () {
   'use strict';
@@ -25,6 +25,13 @@
     const rest = q.toString();
     try { history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '')); } catch { /* the address keeps them; harmless */ }
   }
+  // The seeding list's "Show in table" opens the table at one player (?player=<id>): read once, dropped
+  // from the address, handed to the game tab (app.js).
+  const JUMP = q.get('player');
+  if (JUMP) {
+    q.delete('player');
+    try { history.replaceState(null, '', location.pathname + (q.toString() ? `?${q.toString()}` : '')); } catch { /* the address keeps it; harmless */ }
+  }
   let pulling = false;
 
   async function post(url, body) {
@@ -36,6 +43,19 @@
     return { ok: res.ok, status: res.status, body: out };
   }
   function line(text, err) { const el = $('tline'); el.textContent = text || ''; el.classList.toggle('err', !!err); }
+  // Progress beside Pull and Save events (Noah, 2026-12-03: the top bar alone is easy to miss).
+  // text null hides it; wl { done, total } fills its bar, else the bar slides.
+  function pullProgress(text, wl) {
+    for (const el of document.querySelectorAll('.pull-progress')) {
+      el.hidden = !text;
+      if (!text) continue;
+      el.querySelector('.pp-text').textContent = wl && wl.total ? `${text} ${Math.round((100 * wl.done) / wl.total)}%` : text;
+      const bar = el.querySelector('.pp-bar');
+      const det = !!(wl && wl.total);
+      bar.classList.toggle('det', det);
+      bar.firstElementChild.style.width = det ? `${Math.max(2, Math.round((100 * wl.done) / wl.total))}%` : '';
+    }
+  }
 
   const isUpload = () => !!info && info.source === 'upload';
 
@@ -57,11 +77,21 @@
     if (st.running && st.pulling) return `Pulling… ${st.message || ''}`;
     if (st.running && st.kind === 'archive') return `Archiving standings… ${st.message || ''}`;
     if (st.running) return `W-L ${st.wl ? `${st.wl.done} / ${st.wl.total}` : '…'}`;
-    if (st.queued) return `Pulling the newly ticked event's players after the current job${st.busy ? ` (${st.busy})` : ''}.`;
+    if (st.queued) return `Pulling the new event's players after the current job${st.busy ? ` (${st.busy})` : ''}.`;
     if (st.busy) return `Another tournament is busy (${st.busy}).`;
     if (st.phase === 'error') return `Failed: ${st.error}`;
     if (st.phase === 'done') return st.message || 'Done.';
     return '';
+  }
+
+  // The short form beside the button: what is happening, without the job's long detail.
+  function progressText(st) {
+    if (st.running && st.resolving) return 'Looking up players…';
+    if (st.running && st.pulling) return 'Pulling results…';
+    if (st.running && st.kind === 'archive') return 'Archiving standings…';
+    if (st.running) return 'Fetching W-L…';
+    if (st.queued) return 'Waiting for the current job…';
+    return null;
   }
 
   function renderHeader() {
@@ -85,9 +115,8 @@
     if (active !== 'game') $('sub').textContent = facts.join(' · ');
     else $('sub').title = facts.join(' · ');
     if (isUpload()) {
-      // No start.gg event behind it: nothing to pick, push or schedule (A1.3).
-      $('eventsBox').hidden = true;
-      $('pushToggle').hidden = true;
+      // No start.gg event behind it: nothing to pick or schedule (A1.3). Its seeding list has no Upload.
+      $('eventsOpen').hidden = true;
       $('refresh').title = 'Pull these players\' results again (and look up any row whose lookup failed), then fetch W-L';
     }
     const c = info.controls;
@@ -102,12 +131,12 @@
       const ticked = info.ticked.includes(e.slug) || PRE === e.slug;
       const when = e.start_at ? new Date(e.start_at).toLocaleString() : 'no start time';
       const facts = `${esc(e.game ? e.game.name : '?')} · ${e.num_entrants ?? '?'} entrants · ${esc(when)}`;
-      if (!e.singles) return `<label class="pick off" title="Teams events have no player-to-seed mapping and cannot be seeded"><input type="checkbox" disabled> ${esc(e.name)} <span class="dim">· teams, not seedable</span></label>`;
+      if (!e.singles) return `<label class="pick off" title="Team events can't be seeded"><input type="checkbox" disabled> ${esc(e.name)} <span class="dim">· team event, can't be seeded</span></label>`;
       return `<label class="pick"><input type="checkbox" value="${esc(e.slug)}"${ticked ? ' checked' : ''}> ${esc(e.name)} <span class="dim">· ${facts}</span></label>`;
     });
     $('picker').innerHTML = rows.join('') || '<p class="dim">This tournament has no events on start.gg.</p>';
     const n = info.events.filter((e) => e.singles).length;
-    $('pickAllLabel').textContent = `Select all (${n} singles event${n === 1 ? '' : 's'})`;
+    $('pickAllLabel').textContent = `Select all (${n} event${n === 1 ? '' : 's'})`;
     syncPicker();
   }
   const pickBoxes = () => [...$('picker').querySelectorAll('input[type=checkbox]:not(:disabled)')];
@@ -120,8 +149,25 @@
     all.disabled = !boxes.length;
     all.checked = !!boxes.length && on === boxes.length;
     all.indeterminate = on > 0 && on < boxes.length;
-    if (!isUpload() && active === 'setup' && !pulling) $('pullFirst').disabled = !on;
+    // Before the first pull the modal's button is Pull, and it waits for a tick.
+    if (!isUpload() && info && !info.pull && !pulling) $('pickerSave').disabled = !on;
   }
+
+  // Seeded events: a button on the title line opens the picker in a modal (Noah, 2026-12-03: the
+  // collapsible in the toolbar was hard to use). Before the first pull its button pulls; after, it
+  // saves the events (a new one pulls its players). Cancel and Esc put the boxes back as saved.
+  const eventsDlg = $('eventsDlg');
+  function pickMsg(text, err) { const el = $('pickerMsg'); el.textContent = text || ''; el.classList.toggle('err', !!err); }
+  function openEvents(msg) {
+    pickMsg(msg || '');
+    $('pickerSave').textContent = info && info.pull ? 'Save events' : 'Pull';
+    syncPicker();
+    if (!eventsDlg.open) eventsDlg.showModal();
+  }
+  $('eventsOpen').addEventListener('click', () => openEvents());
+  $('chooseEvents').addEventListener('click', () => openEvents());
+  $('eventsCancel').addEventListener('click', () => eventsDlg.close());
+  eventsDlg.addEventListener('close', () => { if (info && !pulling) renderPicker(); });
   $('picker').addEventListener('change', syncPicker);
   $('pickAll').addEventListener('change', () => {
     const want = $('pickAll').checked;
@@ -153,11 +199,11 @@
   function openTab(tab) {
     if (active === 'game') {
       $('seedBar').hidden = false;
-      $('pushGroup').hidden = false;   // Push to start.gg, like the table tools, belongs to a game tab
+      $('seedingGroup').hidden = false;   // Seeding, like the table tools, belongs to a game tab
       $('exportCsv').hidden = false;   // the export lives beside Refresh data; it needs a game tab's table
       $('pane').hidden = false;
       const eventInfo = Object.fromEntries(info.events.map((e) => [e.slug, { name: e.name }]));
-      window.SEED_TAB = { t: T, game: tab.game, events: tab.events, eventInfo };
+      window.SEED_TAB = { t: T, game: tab.game, events: tab.events, eventInfo, jump: JUMP };
       loadScript('/static/app.js');
       return;
     }
@@ -168,7 +214,7 @@
       loadScript('/static/schedule.js');
       return;
     }
-    // Setup: no pool yet (or nothing ticked): the picker and a Pull button, no tabs.
+    // Setup: no pool yet (or nothing ticked): a message and the way to the Seeded events modal, no tabs.
     $('setup').hidden = false;
     if (isUpload()) {
       const st = info.job || {};
@@ -180,11 +226,17 @@
       $('pullFirst').hidden = !!busy;
       return;
     }
-    $('eventsBox').open = true;
-    $('setupMsg').textContent = info.pull
-      ? (q.get('tab') ? 'That game is not a seeded tab of this tournament. Pick a tab above, or tick its event.' : 'No events are ticked. Tick the singles events to seed above, then Pull.')
-      : 'Choose the events to import: tick the singles events to seed above (or Select all), then Pull. It fetches every registrant\'s results once for the whole tournament.';
-    $('pullFirst').hidden = !!(info.pull && q.get('tab'));
+    // No tabs to show: the way forward is the Seeded events modal (it opens by itself unless the
+    // address named a game that has no tab, or a pull is already on its way).
+    const badTab = !!(info.pull && q.get('tab'));
+    const st = info.job || {};
+    const busy = !!(st.running || st.queued);
+    $('setupMsg').textContent = busy ? 'Pulling. This page switches to the tabs when the pull is in.'
+      : badTab ? 'That game has no tab in this tournament. Pick a tab above, or add its event in Seeded events.'
+        : info.pull ? 'No events are selected. Choose the events you want to seed.'
+          : 'Choose the events you want to seed, then pull their players.';
+    $('chooseEvents').hidden = badTab || busy;
+    if (!badTab && !busy && !OPEN_PICKER) openEvents();
   }
 
   // ---- Jobs: Refresh (when no game tab owns it), the first Pull, a newly ticked event, Archive ----
@@ -196,6 +248,7 @@
       line(jobText(st), st.phase === 'error');
       // The shared loading indicator (busy.js) follows the job: label, and W-L progress when known.
       if (window.Busy) Busy.job(st.running || st.queued ? jobText(st) : null, st.running && st.wl && st.wl.total ? st.wl : null);
+      pullProgress(st.running || st.queued ? progressText(st) : null, st.running && st.wl && st.wl.total ? st.wl : null);
       showStop(st);
       if (st.running || st.busy || st.queued) return;
       clearInterval(polling); polling = null;
@@ -237,34 +290,48 @@
       poll({ reloadWhenDone: true });
       return;
     }
+  });
+
+  // The first pull, from the modal: save the ticked events, then pull every one's players.
+  async function firstPull() {
     const ticked = pickedSlugs();
-    if (!ticked.length) { $('setupMsg').textContent = 'Tick at least one singles event first.'; return; }
-    $('pullFirst').disabled = true;
+    if (!ticked.length) { pickMsg('Check at least one event first.', true); return; }
+    $('pickerSave').disabled = true;
     pulling = true;
-    const failed = (text) => { $('setupMsg').textContent = text; pulling = false; $('pullFirst').disabled = false; };
+    pickMsg('');
+    pullProgress('Starting the pull…');
+    const failed = (text) => { pickMsg(text, true); pulling = false; $('pickerSave').disabled = false; pullProgress(null); };
     const a = await post(tapi('events'), { ticked });
     if (!a.ok) { failed(a.body.error || 'Could not save the events.'); return; }
+    info.ticked = a.body.ticked || ticked;
     if (!a.body.started) {
       const r = await post(tapi('refresh'));
       if (!r.ok && r.status !== 409) { failed(r.body.error || 'Could not start the pull.'); return; }
     }
+    eventsDlg.close();
+    $('chooseEvents').hidden = true;
     $('setupMsg').textContent = 'Pulling. This page switches to the tabs when the pull is in.';
     line('Pulling…');
     poll({ reloadWhenDone: true });
-  });
+  }
 
   $('pickerSave').addEventListener('click', async () => {
+    if (!info.pull) { firstPull(); return; }
+    pickMsg('');
+    pullProgress('Saving…');
     const r = await post(tapi('events'), { ticked: pickedSlugs() });
-    if (!r.ok) { line(r.body.error || 'Not saved.', true); return; }
-    if (r.body.started) { line('Saved. Pulling the players of the newly ticked event(s)…'); poll({ reloadWhenDone: true }); return; }
+    pullProgress(null);
+    if (!r.ok) { pickMsg(r.body.error || 'Not saved.', true); return; }
+    info.ticked = r.body.ticked || info.ticked;
+    eventsDlg.close();
+    if (r.body.started) { line('Saved. Pulling players for the new event(s)…'); poll({ reloadWhenDone: true }); return; }
     if (r.body.queued) {
       // D2-1: another job is running; the pull is queued behind it and starts by itself.
       const names = r.body.addedNames.join(', ');
-      line(`${names} ticked; pulling ${r.body.addedNames.length > 1 ? 'their' : 'its'} players after the current job.`);
+      line(`${names} selected; pulling ${r.body.addedNames.length > 1 ? 'their' : 'its'} players after the current job.`);
       poll({ reloadWhenDone: true });
       return;
     }
-    if (!info.pull) { line(`Saved ${r.body.ticked.length} event(s). Press Pull to fetch them.`); return; }
     location.reload();
   });
 
@@ -316,9 +383,8 @@
     // Amendment A5: a link for a tournament already here opens the picker; an event link's event is
     // ticked in it but not saved until Save events (or Pull, before the first pull).
     if (OPEN_PICKER && !isUpload()) {
-      $('eventsBox').open = true;
       const pre = PRE && info.events.find((e) => e.slug === PRE);
-      if (pre && info.pull) line(`${pre.name} is ticked below. Save events to pull its players.`);
+      openEvents(pre && info.pull ? `${pre.name} is checked below. Save events to pull its players.` : '');
       const first = pickBoxes().find((b) => b.value === PRE) || pickBoxes()[0];
       if (first) first.focus();
     }
@@ -326,6 +392,7 @@
       bindRefresh();
       const st = info.job;
       line(jobText(st), st && st.phase === 'error');
+      if (st && (st.running || st.queued)) pullProgress(progressText(st), st.running && st.wl && st.wl.total ? st.wl : null);
       if (st && (st.running || st.busy || st.queued)) poll({ reloadWhenDone: active === 'setup' });
     }
   }());

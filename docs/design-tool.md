@@ -588,6 +588,10 @@ Decisions:
 
 ### A2.3 Seeds you arrange
 
+> **Changed by Amendment A7 (2026-12-03):** seeds are no longer arranged in the table. The order rules,
+> the saved state, the write rules and the push plan below still hold; the drag, the Seeds controls and the
+> push panel moved to the seeding list, and a move is now a draft until Save.
+
 Noah: *"The main view should have a seed associated with players, such that when the sheet initially
 loads sorted by tier, the seeds are also there in ascending order (top tier of an event is seed 1). Rows
 should be draggable, so rather than just tiers a user can arrange actual seeds and sort the sheet by
@@ -874,3 +878,64 @@ toggle-able freeze button on the column that pins it to frozen columns and freez
   series into the frozen block, with every row's cells aligned and a Region sort kept; "Seeded + Seed +
   Team + Player" kept the ❄ columns frozen next to Player; unfreezing put them back; the compare panel
   showed the same order, frozen the same way; no console errors.
+
+## Amendment A7 — The table is the data view; seeds are arranged in their own list (Noah, 2026-12-03)
+
+Noah: *"the table view is just the data view that retains most of its behaviors except seeding. we will
+allocate seeding to another view, which opens its own separate window. it will be based on how seeding
+works within start.gg"*; *"a good ux would be letting a side window exists to see both the table data
+and seeding list side by side"*; *"Save and Discard buttons with approval before Discard changes. closing
+window also asks approval if changes aren't saved"*; *"hover over user should show a tooltip that shows
+the user's tag and their results from the recent big events ... a button that you can click from that to
+quickly go to that player's row in the table."* Pools are left for a later version: the list seeds one
+event's full entrant list.
+
+- **The seeding list** (`app/public/seeding.html`, `seeding.js`; `GET /t/<t>/seed?game=<id>&event=<slug>`).
+  One row per entrant: the seed number, a tier box (`T10`; `T?` and a `!` mark when the player has no
+  tier), the tag. It starts from the saved order, else tier order (A2.3's `seedOrder`), so untiered
+  players start at the bottom. Rows are dragged whole (pointer events, as before); Alt+↑ / Alt+↓ (Page
+  Up / Page Down ten, Home / End) move the focused player and plain arrows walk the list. A tab with
+  several events gets an event picker in the list; the table's Seed column follows the event the list shows.
+- **Save and Discard.** A move changes the page's draft only. **Save** (Ctrl+S) stores it through A2.3's
+  route and write rules; a save refused because another window saved first keeps the draft and says so,
+  and a second Save replaces that order. **Discard** asks, then returns to the saved order. **Reset to
+  tier order** asks, and is a draft like any move. Leaving with unsaved changes asks *Save / Don't
+  save / Cancel* (closing the docked list, switching events); a window or tab being closed gets the
+  browser's own prompt (`beforeunload`), the only one a page may show there.
+- **Where it opens.** The table's **Seeding** button docks the list on the right of the table (an
+  iframe, `?docked=1`; open or closed is remembered per tab). **Pop out** in the docked list opens it
+  in its own window with `window.open` and hands its unsaved draft over; the docked copy goes away once
+  the new window says it is up, and stays, with a note, when no window opens. The desktop shell had no
+  way to open a second window: `src-tauri/src/main.rs` now answers the page's `window.open` for the
+  app's own pages (`on_new_window`). **That shell change has not been compiled or run** (no Rust
+  toolchain on the build machine): the first installer built with it is its test, and the same build is
+  where the desktop window's close prompt and the two windows staying in step are first seen.
+- **Windows stay in step** over a `BroadcastChannel` (`seeding:<tournament>`): the table says a tier
+  changed (a clean list re-reads and follows the new tier order; an unsaved one keeps its order and
+  shows the new tier); the list says seeds were saved (the table's Seed column updates) and which
+  player to show.
+- **The results card.** Hovering a row, or Enter on it, shows the tag, seed, tier and region and the
+  player's results at the game's big events (the table's major columns, `majorCell`); with none, their
+  three largest brackets of the game. **Show in table** scrolls the table to the player's row and
+  flashes it; with no table open on the tournament, one opens at that player (`/t/<t>?tab=<game>&player=<id>`).
+- **Export to CSV** writes the list as shown, unsaved moves included: `seed, tier, tag, player_id`, the
+  event's entrants only (`POST …/seeds.csv` with `list: true`). **Upload to start.gg** saves first,
+  reads start.gg's seeds, shows current against proposed in a dialog, and posts on that dialog's Upload:
+  A2.3's dry run, fingerprint and as-shown check, unchanged on the server. An uploaded list (A1.3) has
+  no Upload.
+- **The table** keeps the Seed column as a number (the saved order), its sort, and its own Export to
+  CSV. The drag handles, *Seeds for*, *Sort by seed*, *Reset to tier order*, the seed-mode text and the
+  Push to start.gg panel are gone from it.
+- **The Seeding button** is first in the toolbar with a green outline, and is filled while a list is
+  open, docked or in its own window (Noah, 2026-12-03). **Seeded events** is no longer a collapsible in
+  the toolbar: a button on the title line, left of Delete tournament data, opens the picker in a modal.
+  Before the first pull the modal opens by itself and its button is Pull; after, it is Save events.
+  Cancel and Esc put the boxes back as saved.
+- **Against PRODUCT.md's "not a start.gg clone":** the list borrows start.gg's interaction (a seed
+  list you drag) and nothing of its look.
+- Tests: `test/seed-order-page.test.js` runs `seeding.js` against the real server and the fake start.gg
+  (draft, Save, Discard, Reset, the conflict, Upload, Export, the close questions, a tier change, the
+  handed-over draft). Checked in a browser on 2026-12-03 on a copy of the data: the dock, a pointer
+  drag, Save and the table's Seed column following it, Discard's and Close's questions, the results
+  card and Show in table (docked and across two tabs), 182 rows. Not checked against the real
+  start.gg: the upload dialog (the fake only), and a real second window (the test browser reused its tab).

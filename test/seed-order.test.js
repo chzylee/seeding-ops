@@ -306,13 +306,12 @@ test('the dry run numbers from the column the page sends (not saved), else the s
   assert.deepStrictEqual(redrawn.rows.filter((r) => r.player_id).map((r) => r.player_id), w.seeded(again, dry));
   assert.strictEqual((await w.req(`push/${E_SLUG}/dry-run`, { seeding: { mode: 'arranged', order: ['nope'] } })).status, 400);
   assert.match(R.pushDiffTable(dry), /your arranged seed order/i);
-  assert.match(R.pushDiffTable(M.pushPlan(dry.entries)), /the Seed column in tier order/i);
+  assert.match(R.pushDiffTable(M.pushPlan(dry.entries)), /the seeding list in tier order/i);
 });
 
-test('the Seed cell: a drag handle in the app, the number only in the compare panel', () => {
+test('the Seed cell: the number only, in the table and in the compare panel (Amendment A7: seeds are arranged in the seeding list)', () => {
   const c = { app: true, notes: {}, seeds: new Map([['7', 3]]), seedMode: 'arranged' };
-  assert.match(R.seedCell({ player_id: '7', gamer_tag: 'X' }, c, { app: true }), /<td class="seed arranged" data-v="3"><button class="drag" type="button"[^>]*aria-label="Seed 3: X\. Arrow keys move it\."/);
+  assert.strictEqual(R.seedCell({ player_id: '7', gamer_tag: 'X' }, c, { app: true }), '<td class="seed arranged" data-v="3"><span class="seed-n">3</span></td>');
   assert.doesNotMatch(R.seedCell({ player_id: '7', gamer_tag: 'X' }, c, {}), /button/);
-  const html = fs.readFileSync(path.join(ROOT, 'app', 'public', 'tournament.html'), 'utf8');
-  for (const id of ['seedMode', 'seedSort', 'seedReset', 'seedEvent', 'seedLive']) assert.match(html, new RegExp(`id="${id}"`));
+  assert.match(R.seedCell({ player_id: '8', gamer_tag: 'Y' }, c, { app: true }), /title="Not entered in this event"/);
 });

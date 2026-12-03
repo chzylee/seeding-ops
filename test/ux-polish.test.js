@@ -288,7 +288,7 @@ test('A4 contrast (UX-05, UX-22, UX-28, UX-01, UX-08): the pairs the contract na
 
 test('A4 UX-11: under reduced motion the busy bar, spinners and "pulling…" chips stop, the theme fade does not run, and the shell\'s dots stand still', () => {
   const reduce = /@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/.exec(CSS)[1];
-  assert.match(reduce, /#busyBar, \.spinner, \.busy::before \{ animation: none !important; \}/);
+  assert.match(reduce, /#busyBar, \.spinner, \.busy::before, \.pp-bar > span \{ animation: none !important; \}/);
   const fade = CSS.indexOf('html.theme-fade, html.theme-fade *');
   assert.ok(fade > 0);
   const media = CSS.lastIndexOf('@media', fade);
@@ -355,14 +355,15 @@ test('A4 UX-30: a failed Dismiss says "Couldn\'t dismiss. Try again." in the not
   assert.strictEqual(button.disabled, false);
 });
 
-test('A4 UX-31 / UX-27 / UX-36: the compare box says "up to 3"; a disabled button has the default cursor except while busy; the shell has lang="en"; the seed mode is plain text', () => {
+test('A4 UX-31 / UX-27 / UX-36: the compare box says "up to 3"; a disabled button has the default cursor except while busy; the shell has lang="en"; the saved state in the seeding list is status text', () => {
   const p = { player_id: '7', gamer_tag: 'Seven' };
   const c = R.summaryContext({ meta: { game: { name: 'G' } }, players: [p], rows: [], records: {}, notes: {}, columns: { majors: [], shared: [] }, index: M.indexFromKeys({}, []), tournament: 't', today: '2026-11-21' });
   assert.match(R.summaryRow(p, c, { app: true }), /title="Select to compare \(up to 3\)"/);
   assert.match(CSS, /button:disabled \{ opacity: \.6; cursor: default; \}\r?\nhtml\.is-busy button:disabled \{ cursor: progress; \}/);
   assert.match(src('src-tauri/shell/index.html'), /<html lang="en">/);
-  const seedMode = /\.seed-mode \{([^}]*)\}/.exec(CSS)[1];
-  assert.doesNotMatch(seedMode, /border|background/);
+  // UX-36, since Amendment A7: the saved / unsaved state in the seeding list is status text, never a button.
+  assert.match(src('app/public/seeding.html'), /<span id="swState" class="sw-state" role="status" aria-live="polite">/);
+  assert.doesNotMatch(/\.sw-state \{([^}]*)\}/.exec(CSS)[1], /border:|cursor/);
 });
 
 test('A4 UX-08 / UX-02: the Schedule tab, run: with Conflicts first a clash row says "Clash" or "Side clash" in its text; the block view\'s headers are sort buttons with aria-sort', async () => {
@@ -400,10 +401,10 @@ test('A4 UX-08 / UX-02: the Schedule tab, run: with Conflicts first a clash row 
 test('Header: Delete tournament data is on the title line; Refresh and Export sit right; no "How to read this"', () => {
   const html = src('app/public/tournament.html');
   const title = html.slice(html.indexOf('<div class="titlebar">'), html.indexOf('<div class="tabs-row">'));
-  assert.match(title, /<div class="title-actions">\s*<button id="delete"/, 'delete is on the title line');
+  assert.match(title, /<div class="title-actions">\s*<button id="eventsOpen"[^>]*>Seeded events<\/button>\s*<button id="delete"/, 'Seeded events, then delete, on the title line');
   const right = html.slice(html.indexOf('<div class="group right" role="group" aria-label="Data">'));
   assert.ok(right.indexOf('id="refresh"') > 0 && right.indexOf('id="exportCsv"') > 0, 'Refresh and Export are in the right-hand group');
-  assert.ok(html.indexOf('id="eventsBox"') < html.indexOf('<div class="group right"'), 'Seeded events stays on the left');
+  assert.ok(html.indexOf('id="seedingGroup"') < html.indexOf('id="seedBar"') && html.indexOf('id="seedBar"') < html.indexOf('<div class="group right"'), 'Seeding is first in the toolbar, before the table tools');
   assert.strictEqual((html.match(/id="delete"/g) || []).length, 1);
   assert.doesNotMatch(html, /readHelp|How to read this|legendText/);
   assert.doesNotMatch(src('app/public/tournament.js'), /readHelp|legendText/);

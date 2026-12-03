@@ -18,9 +18,11 @@
 */
 
 use std::net::{Shutdown, SocketAddr, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use tauri::webview::NewWindowResponse;
 use tauri::{Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_shell::process::CommandChild;
 use tauri_plugin_shell::ShellExt;
@@ -32,6 +34,9 @@ const PORT: u16 = 8765;
 /// How long to wait for the server to bind before giving up and showing the
 /// failure page. Generous -- a cold start behind antivirus can be slow.
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Numbers the windows a page opens (the seeding list's "Pop out"), so each gets its own label.
+static NEXT_WINDOW: AtomicUsize = AtomicUsize::new(1);
 
 /// Handle to the sidecar so it can be killed on exit. Without this the server
 /// outlives the window, keeps the port bound, and the next launch fails with
@@ -63,6 +68,7 @@ fn main() {
 				error, just a taskbar icon that does nothing. Better to have a
 				window that can explain itself.
 			*/
+			let opener = app.handle().clone();
 			let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
 				.title("Seeding Ops")
 				// The seeding table is wide (frozen columns plus majors plus
@@ -71,6 +77,36 @@ fn main() {
 				.inner_size(1440.0, 900.0)
 				.min_inner_size(900.0, 500.0)
 				.resizable(true)
+				/*
+					A second window, for the seeding list beside the table (the page's
+					"Pop out" calls window.open). Without a handler the webview drops
+					the request and nothing opens. Only the app's own pages get a
+					window; any other address is refused, as it was before. The size
+					comes from the page's window.open features; the title follows the
+					page's own. This follows the example in Tauri's documentation for
+					WebviewWindowBuilder::on_new_window.
+				*/
+				.on_new_window(move |url, features| {
+					if url.host_str() != Some("127.0.0.1") || url.port() != Some(PORT) {
+						return NewWindowResponse::Deny;
+					}
+					let label = format!("seeding-{}", NEXT_WINDOW.fetch_add(1, Ordering::Relaxed));
+					let built = WebviewWindowBuilder::new(
+						&opener,
+						label,
+						WebviewUrl::External("about:blank".parse().unwrap()),
+					)
+					.window_features(features)
+					.on_document_title_changed(|window, title| {
+						let _ = window.set_title(&title);
+					})
+					.title("Seeding")
+					.build();
+					match built {
+						Ok(window) => NewWindowResponse::Create { window },
+						Err(_) => NewWindowResponse::Deny,
+					}
+				})
 				.build()?;
 
 			/*

@@ -69,10 +69,9 @@ h1 { font-size: 18px; font-weight: 650; margin: 0; letter-spacing: -0.005em; lin
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); margin-top: 6px; }
 .bar details.about { margin-top: 0; }   /* A4 (UX-04): a closed disclosure is one control high, like its row */
 /* The tournament page's single toolbar row, set a little below the tabs. The game tab's tools (#seedBar)
-   join the row's own flex layout; opened, Seeded events takes its own row under the controls. */
+   join the row's own flex layout. */
 .bar.toolbar { margin-top: var(--s-3); }
 #seedBar:not([hidden]) { display: contents; }
-#eventsBox[open] { order: 1; }
 .bar .group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 .bar .group.right { margin-left: auto; }
 /* A group whose controls are all hidden takes no room (its flex gap included), so the toolbar's right
@@ -292,7 +291,7 @@ table.summary td.notes .note-text { display: -webkit-box; -webkit-line-clamp: 3;
   * { transition: none !important; scroll-behavior: auto !important; }
   td.saved, #summary tbody tr.flash td { animation: none; }
   /* A4 (UX-11): the loading bar, the spinners and the home page's "pulling…" chips stand still. */
-  #busyBar, .spinner, .busy::before { animation: none !important; }
+  #busyBar, .spinner, .busy::before, .pp-bar > span { animation: none !important; }
 }
 
 /* "Show team" off: the Team column is hidden in the table and the compare panel */
@@ -401,10 +400,6 @@ nav.tabs a.on { border-color: var(--line-strong); background: var(--bg); color: 
 button.primary, .setup button.primary { height: var(--ctl-h); padding: 0 var(--s-3); border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); border-radius: var(--radius); }
 .bar button.danger, button.danger { border-color: var(--err); color: var(--err); }
 .bar button.danger:hover, button.danger:hover { background: var(--err-bg); }
-#push { flex: 0 0 50%; min-height: 0; overflow: auto; border-top: 2px solid var(--split); background: var(--bg); padding: 0 var(--s-4) 32px; }
-#push[hidden] { display: none; }
-#push .push-dry { height: 26px; padding: 0 var(--s-2); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--cell); }
-#pushBody .hint { color: var(--dim); padding: var(--s-3) 0; }
 table.push-diff tr.grp th { background: var(--accent-weak); color: var(--accent-ink); text-align: left; }
 table.push-diff tr.crosses td { background: var(--warn-bg); }
 .tag.flag, b.flag { background: var(--warn-bg); color: var(--warn-fg); }
@@ -554,6 +549,14 @@ dialog.upload-modal .upload-form button.plain { background: var(--cell); color: 
 #busyPill .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .spinner { display: inline-block; width: 14px; height: 14px; flex: 0 0 14px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--accent); animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* Progress beside Pull and Save events (the top bar's twin, where the eye already is). Visual only:
+   the page's status line (#tline) announces the same text to screen readers. */
+.pull-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3, 12px); }
+.pull-progress { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
+.pull-progress[hidden] { display: none; }
+.pp-bar { position: relative; width: 140px; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.pp-bar > span { position: absolute; inset: 0 auto 0 0; width: 100%; background: var(--accent); animation: busy-slide 1.4s ease-in-out infinite; }
+.pp-bar.det > span { animation: none; transform: none; transition: width .3s ease; }
 /* The home page's server-rendered "pulling…" chips get a spinner too. */
 .busy::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 5px; vertical-align: -1px; border-radius: 50%; border: 2px solid var(--warn-fg); border-top-color: transparent; opacity: .8; animation: spin .8s linear infinite; }
 /* A disabled button is simply off; only while a request or job runs (busy.js sets html.is-busy) does it
@@ -615,19 +618,11 @@ table.imp tr.take > td { background: var(--accent-weak); }
 table.imp td.imp-keep { white-space: nowrap; }
 table.imp td.imp-keep label { margin-right: var(--s-2); cursor: pointer; }
 .imp-bulk button { margin-right: var(--s-2); }
-/* Amendment A2.3: the Seed column, drag-and-keyboard reordering, and which order the push uses. */
+/* Amendment A2.3: the Seed column. Read-only since Amendment A7: seeds are arranged in the seeding list. */
 #summary td.seed { font-size: 14px; font-weight: 600; text-align: right; white-space: nowrap; }
 #summary td.seed .seed-n { display: inline-block; min-width: 2.2em; font-variant-numeric: tabular-nums; }
 #summary td.seed.arranged .seed-n { color: var(--accent-ink); }
-button.drag { cursor: grab; touch-action: none; border: 0; background: transparent; color: var(--dim); padding: 0 4px; margin-right: 2px; font: inherit; line-height: 1; border-radius: var(--radius-sm); }
-button.drag:hover, button.drag:focus-visible { color: var(--accent); background: var(--accent-weak); }
 body.seed-dragging, body.seed-dragging * { cursor: grabbing !important; user-select: none; }
-#summary tr.dragging > td { opacity: .5; }
-#summary tr.drop-before > td { box-shadow: inset 0 3px 0 var(--accent); }
-#summary tr.drop-after > td { box-shadow: inset 0 -3px 0 var(--accent); }
-.seed-ctl { gap: var(--s-2); }
-.seed-mode { font-size: 12px; color: var(--ink-2); white-space: nowrap; }   /* A4 (UX-36): status text, not a button */
-.seed-mode.arranged { color: var(--accent-ink); font-weight: 600; }
 .seed-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .push-mode { margin: 0 0 var(--s-2); padding: 6px 10px; border-radius: var(--radius); border: 1px solid var(--line-strong); }
 .push-mode.arranged { background: var(--accent-weak); border-color: var(--accent); }
@@ -760,3 +755,102 @@ table.tier-sheet td .ed-hint { margin-top: 2px; color: var(--dim); font-size: 11
 /* UX-30: a failed Dismiss says so beside the button. */
 .data-notice .notice-msg:empty { display: none; }
 .data-notice .notice-msg { flex: 0 0 auto; font-weight: 600; }
+
+/* ---- Amendment A7: the seeding list (app/public/seeding.html), in its own window or docked ---- */
+/* Docked: a fixed column on the right of the tournament page; the page's own content gives it room. */
+body.has-dock { padding-right: var(--dock-w); }
+:root { --dock-w: clamp(320px, 30vw, 440px); }
+.seed-dock { position: fixed; top: 0; right: 0; bottom: 0; width: var(--dock-w); z-index: var(--z-bar); background: var(--cell); border-left: 2px solid var(--split); }
+.seed-dock[hidden] { display: none; }
+.seed-dock iframe { display: block; width: 100%; height: 100%; border: 0; }
+body.has-dock .theme-switch { right: calc(var(--dock-w) + 12px); }
+body.has-dock .mini-modal { right: calc(var(--dock-w) + 12px); }
+
+body.seedwin { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--bg); }
+body.seedwin .theme-switch { display: none; }   /* the theme follows the main window's switch */
+.sw-head { flex: none; padding: var(--s-2) var(--s-3) var(--s-2); background: var(--cell); border-bottom: 1px solid var(--line-strong); }
+.sw-titlebar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); min-width: 0; }
+.sw-titlebar h1 { font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 8em; }
+.sw-event { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.sw-event select { font: inherit; font-size: 13px; height: 26px; max-width: 16em; border: 1px solid var(--ctl-line); border-radius: var(--radius); background: var(--cell); color: var(--fg); }
+.sw-win { display: inline-flex; gap: var(--s-1); margin-left: auto; }
+.sw-win button { height: 26px; padding: 0 var(--s-2); font-size: 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--cell); color: var(--ink-2); }
+.sw-win button:hover { background: var(--accent-weak); border-color: var(--split); color: var(--fg); }
+.sw-bar { margin-top: var(--s-2); gap: var(--s-2) var(--s-3); }
+.sw-bar button.primary:not(:disabled) { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.sw-bar button.primary:not(:disabled):hover { background: var(--accent-ink); border-color: var(--accent-ink); }
+.sw-bar button.primary:disabled { background: var(--cell); color: var(--fg); border-color: var(--line-strong); }   /* Save with nothing to save: plainly off, still readable */
+.sw-state { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 var(--s-2); border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--ok-bg); color: var(--rec-here-fg); }
+.sw-state:empty { display: none; }
+.sw-state::before { content: '\2713'; }
+.sw-state.dirty { background: var(--warn-bg); color: var(--warn-fg); }
+.sw-state.dirty::before { content: '\25CF'; }
+.sw-note, .sw-warn, .sw-help { margin: var(--s-2) 0 0; font-size: 13px; line-height: 1.4; }
+.sw-note { color: var(--ink-2); }
+.sw-note.err { color: var(--err); }
+.sw-warn { padding: 4px var(--s-2); border-radius: var(--radius-sm); background: var(--warn-bg); color: var(--warn-fg); }
+.sw-help { font-size: 12px; color: var(--dim); }
+.sw-pane { flex: 1 1 auto; min-height: 0; overflow: auto; padding: var(--s-2) var(--s-3) 48px; overscroll-behavior: contain; }
+.sw-list { list-style: none; margin: 0; padding: 0; max-width: 460px; display: grid; gap: 2px; }
+.sw-empty { color: var(--dim); }
+.sw-row { display: flex; align-items: center; gap: var(--s-2); min-height: 28px; padding: 2px var(--s-2); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--cell);
+  font-size: 13px; font-variant-numeric: tabular-nums; cursor: grab; user-select: none; }
+.sw-row:nth-child(even) { background: var(--head); }
+.sw-row:hover { border-color: var(--split); background: var(--row-hover); }
+.sw-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.sw-n { flex: 0 0 2.4em; text-align: right; font-weight: 700; color: var(--fg); }
+.sw-tier { flex: 0 0 auto; min-width: 2.9em; text-align: center; padding: 0 5px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--cell); color: var(--ink-2); font-weight: 600; font-size: 12px; line-height: 20px; }
+.sw-tag { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sw-team { color: var(--dim); }
+.sw-row.untiered .sw-tier { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-fg); }
+.sw-mark { flex: 0 0 auto; width: 18px; height: 18px; border-radius: 50%; background: var(--warn-bg); color: var(--warn-fg); font-weight: 700; font-size: 12px; line-height: 18px; text-align: center; }
+.sw-row.dragging { opacity: .45; border-style: dashed; }
+.sw-row.drop-before { box-shadow: 0 -3px 0 var(--accent); }
+.sw-row.drop-after { box-shadow: 0 3px 0 var(--accent); }
+/* The results card beside a hovered row. */
+.sw-card { position: fixed; z-index: var(--z-popover); width: min(340px, calc(100vw - 16px)); padding: var(--s-2) var(--s-3) var(--s-3); background: var(--cell); color: var(--fg);
+  border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: 0 2px 8px rgba(0, 0, 0, .18); font-size: 13px; }
+.sw-card[hidden] { display: none; }
+.sw-card-head { display: grid; gap: 1px; margin-bottom: var(--s-2); }
+.sw-card-head strong { font-size: 14px; overflow-wrap: anywhere; }
+.sw-card-head .dim { font-size: 12px; }
+.sw-card table.mini th.game { width: auto; min-width: 0; padding-left: 0; }
+.sw-card table.mini td { white-space: nowrap; }
+.sw-card table.mini th.game { white-space: normal; overflow-wrap: anywhere; }
+.sw-card p { margin: 0 0 var(--s-1); }
+.sw-card .actions { margin-top: var(--s-2); }
+.sw-card button.sw-show, .sw-dialog .actions button { height: var(--ctl-h); padding: 0 var(--s-3); font-size: 13px; font-weight: 500; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--cell); color: var(--fg); }
+.sw-card button.sw-show:hover, .sw-dialog .actions button:hover { background: var(--accent-weak); border-color: var(--split); }
+/* Its questions (Discard? Save before closing?) and the upload's review. */
+dialog.sw-dialog { width: min(420px, calc(100vw - 24px)); padding: var(--s-4); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--cell); color: var(--fg); box-shadow: 0 4px 8px rgba(0, 0, 0, .24); }
+dialog.sw-dialog::backdrop { background: rgba(0, 0, 0, .45); }
+dialog.sw-dialog h2 { margin: 0 0 var(--s-2); font-size: 15px; }
+dialog.sw-dialog p { margin: 0 0 var(--s-2); font-size: 13px; line-height: 1.45; }
+.sw-dialog .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-2); margin-top: var(--s-3); }
+.sw-dialog .actions button.primary:not(:disabled) { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.sw-dialog .actions button.danger { border-color: var(--err); color: var(--err); }
+.sw-dialog .actions button.danger:hover { background: var(--err-bg); }
+.sw-dialog .actions button:disabled { opacity: .5; cursor: default; }
+dialog.sw-upload { width: min(640px, calc(100vw - 24px)); }
+.sw-upload-body { max-height: 56vh; overflow: auto; }
+.sw-upload-body table.push-diff { width: 100%; }
+
+/* Seeding: the way into the seeding list, first in the toolbar. A green outline; filled while a list
+   is open, docked (aria-pressed) or in its own window (.on). */
+:root { --go: #1f7a47; --go-ink: #fff; --go-weak: #e3f4e8; --go-strong: #17603a; }
+:root[data-theme="dark"] { --go: #5fcf8e; --go-ink: #0b1a12; --go-weak: #16301f; --go-strong: #84dcaa; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --go: #5fcf8e; --go-ink: #0b1a12; --go-weak: #16301f; --go-strong: #84dcaa; } }
+.bar #seedingToggle { border-color: var(--go); color: var(--go); font-weight: 600; }
+.bar #seedingToggle:hover { background: var(--go-weak); border-color: var(--go); }
+.bar #seedingToggle[aria-pressed="true"], .bar #seedingToggle.on { background: var(--go); color: var(--go-ink); border-color: var(--go); }
+.bar #seedingToggle[aria-pressed="true"]:hover, .bar #seedingToggle.on:hover { background: var(--go-strong); border-color: var(--go-strong); }
+.bar #seedingToggle:disabled { background: var(--cell); color: var(--go); border-color: var(--go); }
+/* Seeded events: the picker in a modal (the button is on the title line). */
+dialog.events-modal { width: min(620px, calc(100vw - 32px)); }
+dialog.events-modal .events-body { padding: var(--s-2) var(--s-4) var(--s-4); }
+dialog.events-modal .events-body > p { margin: 0 0 var(--s-1); font-size: 13px; }
+dialog.events-modal .picker { max-height: 52vh; overflow: auto; font-size: 13px; }
+dialog.events-modal .modal-actions { margin-top: var(--s-3); }
+dialog.events-modal .modal-actions button { height: var(--ctl-h); padding: 0 var(--s-3); border-radius: var(--radius); font-size: 13px; }
+dialog.events-modal .modal-actions button.plain { border: 1px solid var(--line-strong); background: var(--cell); color: var(--fg); }
+dialog.events-modal .modal-actions button:disabled { opacity: .5; cursor: default; }

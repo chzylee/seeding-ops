@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Seeding</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/theme.js"></script>
+<!-- app/public/seeding.html — the seeding list, served at /t/<tournament>/seed?game=<id>&event=<slug>
+     (docs/design-tool.md, Amendment A7). One event's entrants in seed order: seed, tier, tag. Rows are
+     dragged; nothing is stored until Save. It runs in its own window, or docked beside the table
+     (?docked=1, an iframe in tournament.html). seeding.js does the work. -->
+<body class="seedwin">
+<header class="sw-head">
+  <div class="sw-titlebar">
+    <h1 id="swTitle">Seeding</h1>
+    <label id="swEventWrap" class="sw-event" hidden>Event <select id="swEvent"></select></label>
+    <span class="sw-win">
+      <button id="swPop" type="button" hidden title="Open this list in its own window, to place beside the table">Pop out</button>
+      <button id="swClose" type="button" hidden title="Close the seeding list">Close</button>
+    </span>
+  </div>
+  <div class="bar sw-bar">
+    <div class="group" role="group" aria-label="Changes">
+      <span id="swState" class="sw-state" role="status" aria-live="polite">Loading…</span>
+      <button id="swSave" type="button" class="primary" disabled title="Store this order (Ctrl+S)">Save</button>
+      <button id="swDiscard" type="button" disabled title="Go back to the last saved order">Discard</button>
+      <button id="swReset" type="button" hidden title="Put the list back in tier order: highest tier first, by tag within a tier">Reset to tier order</button>
+    </div>
+    <div class="group right" role="group" aria-label="Outputs">
+      <button id="swExport" type="button" title="This list as a CSV: seed, tier, tag, player id. You pick where to save it.">Export to CSV</button>
+      <button id="swUpload" type="button" title="Set these seeds on start.gg. You see what will change first, and nothing is sent until you confirm.">Upload to start.gg</button>
+    </div>
+  </div>
+  <p id="swNote" class="sw-note" role="status" aria-live="polite" hidden></p>
+  <p id="swUntiered" class="sw-warn" hidden></p>
+  <p class="sw-help">Drag a player to move them. Keyboard: Alt+↑ / Alt+↓ moves the focused player. Enter shows their results.</p>
+</header>
+<main id="swPane" class="sw-pane" tabindex="-1">
+  <ol id="swList" class="sw-list" aria-label="Seeds"></ol>
+  <p id="swEmpty" class="sw-empty" hidden></p>
+</main>
+<div id="swCard" class="sw-card" role="group" aria-label="Player results" hidden></div>
+<span id="swLive" class="seed-live" aria-live="assertive" aria-atomic="true"></span>
+<dialog id="swAsk" class="sw-dialog" aria-labelledby="swAskTitle">
+  <h2 id="swAskTitle"></h2>
+  <p id="swAskText"></p>
+  <div class="actions">
+    <button id="swAskA" type="button"></button>
+    <button id="swAskB" type="button"></button>
+    <button id="swAskC" type="button"></button>
+  </div>
+</dialog>
+<dialog id="swUploadDlg" class="sw-dialog sw-upload" aria-labelledby="swUploadTitle">
+  <h2 id="swUploadTitle">Upload to start.gg</h2>
+  <p id="swUploadStatus" class="status" role="status" aria-live="polite"></p>
+  <div id="swUploadBody" class="sw-upload-body"></div>
+  <div class="actions">
+    <button id="swUploadCancel" type="button">Cancel</button>
+    <button id="swUploadGo" type="button" class="primary" disabled>Upload</button>
+  </div>
+</dialog>
+<script src="/static/model.js"></script>
+<script src="/static/render.js"></script>
+<script src="/static/seeding.js"></script>
+</body>
+</html>

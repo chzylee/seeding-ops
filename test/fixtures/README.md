@@ -6,6 +6,7 @@
 | `entrants-page.json` | **Synthetic**: hand-built in the shape `lib/startgg.js` `Q_ENTRANTS` requests. |
 | `user-events-page.json` | **Synthetic**: hand-built in the shape of `Q_USER_EVENTS`, matching the Q-1 probe's `user.events` response (see docs/build-record.md). |
 | `recent-standings.json` | **Synthetic**: hand-built in the shape of `Q_RECENT_STANDINGS`, including a non-Event container. |
+| `tiers-current.csv` | **Synthetic**: four rows in the tiers table's current shape (`TIER_COLS` in `lib/view/data.js`: BOM, every field quoted, a newline inside a field, two games). `test/tiers-migrate.test.js` reads it instead of the real `registry/tiers.csv`, which is working data and changes with use. When the app adds a column, add it here too. |
 
 `scripts/record-fixtures.js` writes real responses (bodies only: no token, no headers) to `recorded/`. `test/recorded-shape.test.js` runs the parsers over them (it skips, with the reason printed, if they are missing). The synthetic files stay: their exact values are what the unit tests assert.
 

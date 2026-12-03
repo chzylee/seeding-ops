@@ -68,7 +68,7 @@ your own list), open *Import from CSV* under the link field in *Add a tournament
   the date you gave; **Archive** (the Mark done control) and Delete work as usual. **Refresh** pulls the same players' results
   again, and looks up again any row whose lookup failed (it does not re-read the file; upload a new
   list as a new page for that).
-- **What's missing compared with a start.gg tournament:** no event picker, no **Push to start.gg**
+- **What's missing compared with a start.gg tournament:** no event picker, no **Upload to start.gg**
   (there is no bracket), no **Schedule** tab and no **Archive standings** (there are no start.gg
   events behind the page). A page name already used by another page is refused, and adding a
   start.gg tournament whose address matches an uploaded page's is refused too, so neither
@@ -237,39 +237,44 @@ never changes, and a **browser reload** shows the newest data. Old event links
   whose field is at least as large as a known major's. A reload picks up the change.
 - Pins, frozen columns and the compare picks are remembered per tab in this browser.
 
-**Seeds: tier order, or your own order.** Each game's table has a **Seed** column. Until you arrange
-anything the seeds are the tier order (top tier = seed 1, then by tag within a tier, untiered last)
-and follow every tier edit; the bar says *Seeds: tier order*. **Drag a row by its ⠿ handle**, or
-focus the handle and press ↑ / ↓ (Page Up / Page Down: ten rows, Home / End: first / last), to put
-players in an exact order; the bar then says *Seeds: arranged by hand*, and that order is saved for
-the event at once (every move, in `out/<tournament>/state.json`), so a reload or another browser
-shows it. Players who register later slot in by tier; players who leave close the gap. **Reset to
-tier order** forgets the arrangement (it asks first). **Sort by seed** (or the Seed header) puts the
-table back in seed order after sorting by another column; dragging does that by itself. When a tab
-covers two events of one game, *Seeds for* picks which event the column numbers.
+**Seeds: the seeding list.** Each game's table has a **Seed** column: a number, the event's saved
+seed order. Until you arrange anything that is the tier order (top tier = seed 1, then by tag within a
+tier, untiered last), and it follows every tier edit. You arrange seeds in the **seeding list**, not in
+the table:
 
-**Getting your seeds into start.gg (optional).** These two buttons on a game's tab hand the **Seed
-column** over, as it stands: tier order (higher tier gets the lower seed number, by tag within a tier,
-untiered last) until you arrange it, then your arranged order. One sequence 1..N.
+- **Seeding** (on a game's tab) opens the list on the right of the table: one row per entrant, the
+  seed, the tier (`T10`; `T?` and a `!` for a player with no tier) and the tag. **Pop out** puts it in
+  its own window to place beside the table (in a browser today; in the desktop app from the first
+  installer built after 2026-12-03, and until then the list stays docked).
+- **Drag a player** to move them, or focus a row and press Alt+↑ / Alt+↓ (with Page Up / Page Down:
+  ten rows; Home / End: first / last). Plain arrows walk the list.
+- **Nothing is stored until Save** (Ctrl+S). **Discard** asks, then goes back to the saved order.
+  Closing the list or the window with unsaved changes asks first. The saved order is kept for the event
+  (`out/<tournament>/state.json`), so a reload or another browser shows it; players who register later
+  slot in by tier, and players who leave close the gap. **Reset to tier order** puts the list back on
+  tiers (it asks, and is stored by Save like any move).
+- **Hover a player** (or press Enter on the row) for their tag and their results at the game's big
+  events. **Show in table** scrolls the table to that player's row.
+- When a tab covers two events of one game, the list's **Event** picker chooses which one; the table's
+  Seed column follows it.
 
-- **Push to start.gg… → Dry run** reads the event's seeding from start.gg (its first phase by phase
-  order, named in the dry run; nothing is sent) and shows current seed → proposed seed. The line above
-  the table says whether the column is in tier order or your arranged order; either way the proposed
-  seeds are exactly the Seed column (a seed whose player isn't in it yet is slotted in by tier), then
-  seeds with no single player (placeholders, teams). A move that crosses a tier boundary
-  relative to start.gg's current order is flagged, so a conflict fix you made by hand in start.gg
-  is visible before a re-push would revert it. Seeds whose player isn't in this tournament's pool
-  are marked (Refresh to pull them). **Rows stay draggable while the dry run is open**: it redraws
-  after every drag or tier edit, and **Post sends the column and the dry run as they are when you
-  click**; the app posts only if they agree (a tier changed in another window can't change what you
-  saw). **Posting needs a click on the dry run and a confirm**; if start.gg's own seeding changed since
-  the dry run (seeds moved there), nothing is posted and a fresh dry run is shown. If another window
-  arranged this event since this page loaded, nothing of this page's is saved over it: the page shows
-  that order and says so. After a post the panel stays open:
-  drag again and post again to update start.gg. Each push is recorded on the page. Failures show as one status line, with no retry: the
-  bracket has started or the phase is locked, the token isn't an admin of the tournament, or
-  start.gg's rate limit. Your token must be an admin of the tournament to post. *The post has been
-  tested against a fake start.gg only; your first real post is the first time it runs.*
+**Getting your seeds out (optional).** Both buttons are in the seeding list and use the list as it
+stands, one sequence 1..N.
+
+- **Export to CSV** writes `seed, tier, tag, player_id` for the event's entrants. You pick where to
+  save it.
+- **Upload to start.gg** saves the list, reads the event's seeding from start.gg (its first phase by
+  phase order, named in the dialog; nothing is sent yet) and shows current seed → proposed seed. A seed
+  whose player isn't in the list yet is slotted in by tier; seeds with no single player (placeholders,
+  teams) come last. A move that crosses a tier boundary relative to start.gg's current order is
+  flagged, so a conflict fix you made by hand in start.gg is visible before an upload would revert it.
+  Seeds whose player isn't in this tournament's pool are marked (Refresh to pull them). **Nothing is
+  sent until you press Upload in that dialog.** If start.gg's own seeding changed since the dialog read
+  it, or a tier changed, nothing is sent and the dialog shows the new comparison. Each upload is
+  recorded on the tournament page. Failures show as one line, with no retry: the bracket has started or
+  the phase is locked, the token isn't an admin of the tournament, or start.gg's rate limit. Your token
+  must be an admin of the tournament. *The upload has been tested against a fake start.gg only; your
+  first real upload is the first time it runs.*
 
 **After the event.** A tournament reads as **done** once the latest start time among its ticked
 events has passed (or when you press **Archive**, the Mark done control; **Mark live again** undoes that). Done blocks

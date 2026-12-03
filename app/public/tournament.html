@@ -20,23 +20,20 @@
     <span id="tstatus" class="pill"></span>
     <div id="sub" class="sub"></div>
     <div class="title-actions">
+      <button id="eventsOpen" type="button" title="Choose which of this tournament's events you seed. Each one gets a tab.">Seeded events</button>
       <button id="delete" type="button" hidden class="danger" title="Delete out/&lt;tournament&gt;/: the pool, W-L, schedule and standings. Your tiers (registry/tiers.csv) are kept.">Delete tournament data</button>
     </div>
   </div>
   <div class="tabs-row">
     <nav id="tabs" class="tabs" aria-label="Games and schedule"></nav>
   </div>
-  <!-- One toolbar row: Seeded events and the game tab's table tools on the left (#seedBar shows only
-       on a game tab), the data, push and lifecycle buttons on the right. It wraps when narrow. -->
+  <!-- One toolbar row: Seeding first (a game tab only), then the game tab's table tools (#seedBar),
+       the data and lifecycle buttons on the right. It wraps when narrow. Seeded events is a button on
+       the title line that opens a modal (#eventsDlg, below). -->
   <div class="bar toolbar">
-    <details id="eventsBox" class="about"><summary>Seeded events</summary>
-      <div class="about-body">
-        <p class="dim">Tick the singles events to seed. Each ticked event's game gets a tab. Ticking a new event pulls only the players not yet in the pool; unticking hides its tab.</p>
-        <label class="pick pick-all"><input type="checkbox" id="pickAll"> <span id="pickAllLabel">Select all</span></label>
-        <div id="picker" class="picker"></div>
-        <button id="pickerSave" type="button">Save events</button>
-      </div>
-    </details>
+    <div id="seedingGroup" class="group" role="group" aria-label="Seeding" hidden>
+      <button id="seedingToggle" type="button" aria-pressed="false" title="Arrange this event's seeds in a list beside the table: drag players, save, export, or upload to start.gg">Seeding</button>
+    </div>
     <div id="seedBar" class="seed-tools" hidden>
       <div class="group" role="group" aria-label="Compare">
         <button id="compareToggle" type="button" aria-pressed="false" title="Compare up to 3 selected players in the lower half">⇅ Compare</button>
@@ -49,27 +46,17 @@
         <label class="jump-ctl" title="Type a tag and press Enter to scroll to that player">Jump to <input id="jump" list="playerList" placeholder="type a tag" autocomplete="off" spellcheck="false"></label>
         <label class="check-ctl team-ctl" title="Show or hide the Team column"><input type="checkbox" id="showTeam" checked> Show team</label>
       </div>
-      <div class="group seed-ctl" role="group" aria-label="Seeds">
-        <label id="seedEventWrap" hidden title="This tab has several events; the Seed column numbers one of them">Seeds for <select id="seedEvent"></select></label>
-        <span id="seedMode" class="seed-mode" hidden></span>
-        <button id="seedSort" type="button" hidden title="Put the table in seed order (the order you drag in)">Sort by seed</button>
-        <button id="seedReset" type="button" hidden title="Forget your arranged order for this event: seeds follow tiers again">Reset to tier order</button>
-        <span id="seedLive" class="seed-live" aria-live="assertive" aria-atomic="true"></span>
-      </div>
     </div>
     <div class="group right" role="group" aria-label="Data">
       <span id="tline" class="status" role="status" aria-live="polite"></span>
       <button id="stopJob" type="button" hidden class="danger" title="Stop the running job. What was saved stays; Refresh resumes it.">Stop</button>
       <button id="refresh" type="button" title="Pull every seeded event's registrants and every player's results again, then fetch W-L">Refresh data</button>
-      <button id="exportCsv" type="button" hidden title="This table as a CSV in seed order (a Seed column first, then the table's columns), for Google Sheets or anything else. You pick where to save it.">Export to CSV</button>
+      <button id="exportCsv" type="button" hidden title="This table as a CSV in seed order (a Seed column first, then the table's columns), for Google Sheets or anything else. You pick where to save it. For the seed list alone, use Seeding.">Export to CSV</button>
       <div id="exportModal" class="mini-modal" role="status" aria-live="polite" hidden>
         <div class="mini-head"><span class="spinner" aria-hidden="true"></span><span id="exportTitle">Exporting…</span></div>
         <div class="mini-bar"><div id="exportBar" class="mini-fill"></div></div>
         <div id="exportDetail" class="dim"></div>
       </div>
-    </div>
-    <div id="pushGroup" class="group" role="group" aria-label="Outputs" hidden>
-      <button id="pushToggle" type="button" aria-pressed="false" title="Dry run first: see start.gg's seeding against your tiers. Posting needs a second, confirmed click.">Push to start.gg…</button>
     </div>
     <div class="group" role="group" aria-label="Lifecycle">
       <button id="markDone" type="button" hidden title="Move this tournament to the done section now (it moves by itself once its last seeded event's date has passed). Asks first. Nothing is deleted.">Archive</button>
@@ -80,22 +67,13 @@
 </header>
 <section id="setup" class="setup" hidden aria-label="Before the first pull">
   <p id="setupMsg"></p>
-  <button id="pullFirst" type="button" class="primary">Pull</button>
+  <div class="pull-row"><button id="chooseEvents" type="button" class="primary" hidden>Choose events</button><button id="pullFirst" type="button" class="primary" hidden>Pull</button><span class="pull-progress" aria-hidden="true" hidden><span class="spinner"></span><span class="pp-text"></span><span class="pp-bar"><span></span></span></span></div>
 </section>
 <main id="pane" tabindex="-1" hidden>
   <div id="msg"></div>
   <table class="summary" id="summary"><thead></thead><tbody class="pinned"></tbody><tbody class="main"></tbody></table>
   <div id="details"></div>
 </main>
-<section id="push" hidden aria-label="Push to start.gg">
-  <div class="cmp-bar">
-    <strong>Push to start.gg</strong>
-    <span id="pushEvents" class="chips"></span>
-    <span id="pushStatus" class="status" role="status" aria-live="polite"></span>
-    <button id="pushClose" type="button">Close</button>
-  </div>
-  <div id="pushBody"><p class="hint">Pick an event for a dry run. Nothing is sent to start.gg until you post, and posting asks you to confirm.</p></div>
-</section>
 <section id="compare" hidden aria-label="Compare players">
   <div class="cmp-bar">
     <div id="cmpChips" class="chips" aria-live="polite"></div>
@@ -106,6 +84,23 @@
   <datalist id="playerList"></datalist>
   <div id="cmpBody"></div>
 </section>
+<!-- Seeded events: the picker, in a modal opened by the button on the title line (Noah, 2026-12-03). -->
+<dialog id="eventsDlg" class="upload-modal events-modal" aria-labelledby="eventsTitle">
+  <div class="modal-head"><h2 id="eventsTitle">Seeded events</h2></div>
+  <div class="events-body">
+    <p class="dim">Check the events you want to seed. Each selected event gets a tab and pulls data for players registered.</p>
+    <label class="pick pick-all"><input type="checkbox" id="pickAll"> <span id="pickAllLabel">Select all</span></label>
+    <div id="picker" class="picker"></div>
+    <p id="pickerMsg" class="status" role="status" aria-live="polite"></p>
+    <div class="modal-actions">
+      <button id="pickerSave" type="button" class="primary">Save events</button>
+      <button id="eventsCancel" type="button" class="plain">Cancel</button>
+      <span class="pull-progress" aria-hidden="true" hidden><span class="spinner"></span><span class="pp-text"></span><span class="pp-bar"><span></span></span></span>
+    </div>
+  </div>
+</dialog>
+<!-- The seeding list, docked beside the table (app/public/seeding.html?docked=1; Amendment A7). -->
+<aside id="seedDock" class="seed-dock" hidden aria-label="Seeding list"><iframe id="seedFrame" title="Seeding list" src="about:blank"></iframe></aside>
 <section id="schedulePanel" class="schedule" hidden aria-label="Schedule">
   <div class="s-head">
     <div class="s-bar">

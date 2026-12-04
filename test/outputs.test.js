@@ -250,7 +250,7 @@ test('B4-2: a failed ✓ or edit shows "Not saved" in the status line (error sty
   const src = fs.readFileSync(path.join(ROOT, 'app', 'public', 'app.js'), 'utf8');
   const fn = (name) => { const i = src.indexOf(`function ${name}(`); assert.ok(i >= 0, name); return src.slice(i, src.indexOf('\n  }\n', i)); };
   assert.match(fn('toggleReviewed'), /if \(!res\.ok\) \{ notSaved\(body, table\.querySelectorAll\(`tbody tr\[data-pid="\$\{CSS\.escape\(pid\)\}"\] > td\.seeded`\)\); return; \}/);
-  assert.match(fn('closeEditor'), /if \(!res\.ok\) \{ notSaved\(body, \[td\]\); return; \}/);
+  assert.match(fn('closeEditor'), /if \(!res\.ok\) \{ notSaved\(body, \[td\]\); land\(td\); return; \}/);
   const ns = fn('notSaved');
   assert.match(ns, /showNote\(`Not saved: \$\{\(body && body\.error\) \|\| 'error'\}`, \{ err: true \}\)/);
   assert.match(ns, /classList\.add\('save-failed'\)/);

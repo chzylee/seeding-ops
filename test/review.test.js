@@ -196,10 +196,11 @@ test('the ✓ column sorts reviewed and unreviewed apart (data-v 1 / 0 from T1),
 
 test('the editor: tier and notes only, no reason prompt; the ✓ no longer reads browser storage', () => {
   // app/public/app.js runs in a browser; this pins its source (the orchestrator's browser check
-  // covers the behavior). The tier popover has one input; nothing posts a justification.
+  // covers the behavior). The Tier cell edits in place with one field; nothing posts a justification.
   const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'public', 'app.js'), 'utf8');
   assert.ok(!/ed-just|Reason|justification/.test(src), 'no reason field anywhere in the page code');
-  assert.match(src, /<label>Tier <input class="ed-tier"/);
+  assert.match(src, /td\.innerHTML = '<input class="ed-tier" type="text"/, 'the Tier cell itself becomes the field (no box, no label)');
+  assert.ok(!/class="editor|ed-hint|<label>Tier/.test(src), 'no floating editor box in the seeding table');
   assert.ok(!/store\.(get|set)\(SEEDED_KEY|seeding:seeded:\$\{SLUG\}`, \[/.test(src), 'the seeded marks are not read from or written to localStorage');
   assert.match(src, /localStorage\.removeItem\(`seeding:seeded:\$\{SLUG\}`\)/, 'the old key is removed once');
   assert.match(src, /player\/\$\{encodeURIComponent\(pid\)\}\/review/, 'the ✓ posts to the review route');

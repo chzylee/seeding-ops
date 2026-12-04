@@ -105,7 +105,7 @@ seeding are saved the moment you set them, as before; the Tiers view shows them 
 **The Tiers view from the keyboard.** The sheet is one Tab stop: Tab lands on one cell (the first
 row's Alias, then wherever you last were), and the arrow keys move between the Alias, Tier and Notes
 cells (Home / End: the row's first / last; Ctrl+Home / End: the first / last row). Enter or F2 opens
-the editor, which shows the same hint as the seeding table's ("Enter saves · Esc cancels"); Esc puts
+the editor, which shows a hint ("Enter saves · Esc cancels"); Esc puts
 you back on the cell, and Tab leaves the sheet. A screen reader hears each cell by name, for example
 "Alias for Skeleton, empty". The column headers are buttons: Tab to one and press Enter to sort. A
 stored tier above 10 (from before tiers were 0-10) shows a red **!** and says "above 10: start.gg
@@ -200,8 +200,9 @@ never changes, and a **browser reload** shows the newest data. Old event links
   You pick where to save it; a small card shows the progress and goes away when done. For Google Sheets:
   *File → Import → Upload*, then *Replace current sheet*. Tags that start with `=`, `+`, `-` or `@` get a
   leading `'` so Sheets keeps them as text.
-- **Tier and Notes** are edited in place: double-click the cell (or focus it and press Enter).
-  Enter saves, Esc cancels. Saves go to `registry/tiers.csv`. There is no reason field: the results
+- **Tier and Notes** are edited in place, like a spreadsheet cell: click the cell and type. Enter saves
+  and moves down a row, Tab or clicking away saves, Esc cancels. In Notes, Shift+Enter is a new line.
+  From the keyboard, focus the cell and type, or press Enter. Saves go to `registry/tiers.csv`. There is no reason field: the results
   are the justification, and notes are for what results don't show. Changing a tier stamps its
   `decided_on` date. If a save fails, the status line says "Not saved" and the cell flashes red.
 - **✓ (Seeded column) marks a player as reviewed at this tournament.** It writes today's date and

@@ -52,7 +52,7 @@ async function tiersPage(w) {
 
 // ---- The tier range: one source (UX-07 remainder, standing rule A4-6) -------------------------------
 
-test('A4 tier range: one maximum (lib/view/model.js) for the server rule, the import, both browser editors and the flag', async () => {
+test('A4 tier range: one maximum (lib/view/model.js) for the server rule, the import, the sheet editor and the flag; the seeding table edits in place and leaves the range to the server', async () => {
   assert.strictEqual(M.MAX_TIER, 10);
   assert.strictEqual(M.MIN_TIER, 0);
   assert.strictEqual(data.MAX_TIER, M.MAX_TIER, 'the server rule reads the shared value');
@@ -67,7 +67,8 @@ test('A4 tier range: one maximum (lib/view/model.js) for the server rule, the im
   td.closest = (sel) => (sel === 'tr' ? tr : sel === 'td[data-edit]' ? td : null);
   p.table.dispatch('click', { target: { closest: (sel) => (sel === 'td[data-edit]' ? td : null) } });
   assert.match(td.innerHTML, new RegExp(`<input class="ed" type="number" min="${M.MIN_TIER}" max="${M.MAX_TIER}" step="1"`));
-  // The seeding table's editor, run (app/public/app.js on a fake page): its input's max is MAX_TIER, not 20.
+  // The seeding table's editor, run (app/public/app.js on a fake page): one click turns the cell itself into
+  // a plain field (no box, no label, no spinner); it carries no bound, and the server refuses an 11.
   const sw = await seedWorld();
   const summary = makeEl('table', { id: 'summary' });
   summary.tHead = anything('thead'); summary.tBodies = [anything('pinned'), anything('main')]; summary.rows = [];
@@ -80,11 +81,21 @@ test('A4 tier range: one maximum (lib/view/model.js) for the server rule, the im
   page.document.documentElement = { clientWidth: 1200 };
   const cell = makeEl('td', { dataset: { edit: 'tier' } });
   cell.closest = (sel) => (sel === 'tr' ? { dataset: { pid: '101' } } : null);
-  cell.getBoundingClientRect = () => ({ left: 10 });
-  summary.dispatch('dblclick', { target: { closest: (sel) => (sel === 'td[data-edit]' ? cell : null) } });
-  const box = page.created.find((e) => /editor-tier/.test(e.className || ''));
-  assert.ok(box, 'the seeding editor opened');
-  assert.match(box.innerHTML, new RegExp(`type="number" min="${M.MIN_TIER}" max="${M.MAX_TIER}" step="1"`));
+  cell.innerHTML = '<b>5</b>';
+  summary.dispatch('click', { target: { closest: (sel) => (sel === 'td[data-edit]' ? cell : null) } });
+  assert.strictEqual(cell.innerHTML, '<input class="ed-tier" type="text" inputmode="numeric" size="2" maxlength="3" autocomplete="off">', 'one click: the cell is the field');
+  assert.ok(!page.created.some((e) => /editor/.test(e.className || '')), 'no floating box is made');
+  const field = cell.querySelector('.ed-tier');
+  assert.strictEqual(field.focusCalls, 1, 'the field has focus');
+  field.dispatch('keydown', { key: 'Escape', preventDefault() {} });
+  assert.strictEqual(cell.innerHTML, '<b>5</b>', 'Esc puts the cell back as it was');
+  // Notes edit the same way: the cell becomes a textarea.
+  const note = makeEl('td', { dataset: { edit: 'notes' } });
+  note.closest = (sel) => (sel === 'tr' ? { dataset: { pid: '101' } } : null);
+  summary.dispatch('click', { target: { closest: (sel) => (sel === 'td[data-edit]' ? note : null) } });
+  assert.strictEqual(note.innerHTML, '<textarea class="ed-notes" rows="1"></textarea>', 'Notes edit in place too');
+  note.querySelector('.ed-notes').dispatch('keydown', { key: 'Escape', preventDefault() {} });
+  assert.throws(() => data.checkTier(11), /from 0 to 10/, 'the server holds the range');
   assert.doesNotMatch(src('app/public/app.js') + src('app/public/tiers.js'), /max="\d+"/, 'no hard-coded bound left in either editor');
 });
 
@@ -306,7 +317,7 @@ test('A4 UX-24: no box-shadow blurs more than 8 px (floating layers keep their 1
       assert.ok(px[2] <= 8, `blur ${px[2]}px in "${sh}"`);
     }
   }
-  for (const sel of ['.ctx-menu {', 'dialog.upload-modal {', '.game-combo ul.game-list {', '#busyPill {', '.mini-modal {', 'dialog.account-dialog {', '.editor {']) {
+  for (const sel of ['.ctx-menu {', 'dialog.upload-modal {', '.game-combo ul.game-list {', '#busyPill {', '.mini-modal {', 'dialog.account-dialog {']) {
     const i = CSS.indexOf(sel);
     assert.match(CSS.slice(i, CSS.indexOf('}', i)), /border: 1px solid/, sel);
   }

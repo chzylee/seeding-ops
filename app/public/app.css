@@ -2,7 +2,7 @@
    the end of this file, applied by theme.js or the OS setting).
    A dense data tool: calm neutrals, one blue accent for actions and selection, tabular numerals,
    a 4 px spacing scale and a named z-index scale. Selectors the JS relies on (.frozen, .frozen-edge,
-   .last-pin, tbody.pinned/.main, .cmp-sum-wrap, .chip*, .editor*, td.editing/.saving/.saved/.save-failed,
+   .last-pin, tbody.pinned/.main, .cmp-sum-wrap, .chip*, td .ed-tier/.ed-notes, td.editing/.saving/.saved/.save-failed,
    tr.selected/.flash/.untiered) keep their names. */
 :root {
   --bg: #f6f7f9; --fg: #1b1d21; --ink-2: #3f434a; --dim: #656a73;          /* --dim: 5.6:1 on white, 4.9:1 on --head */
@@ -243,21 +243,16 @@ table.mini td.date { color: var(--dim); white-space: nowrap; }
 #summary thead th[data-dir="1"]::after { content: " ▲"; font-size: 9px; color: var(--accent); }
 #summary thead th[data-dir="-1"]::after { content: " ▼"; font-size: 9px; color: var(--accent); }
 
-/* Editing Tier / Notes: a cell outline on hover says "double-click me"; focus is the stronger outline. */
-td[data-edit] { cursor: cell; }
+/* Editing Tier / Notes: a cell outline on hover says "edit me"; focus is the stronger outline.
+   Both edit in place: the field has no box of its own, so the cell reads as the thing being typed in. */
+td[data-edit] { cursor: text; }
+td.editing { outline: 2px solid var(--accent); outline-offset: -2px; }
+td .ed-tier, td .ed-notes { display: block; width: 100%; box-sizing: border-box; margin: 0; padding: 0; border: 0; outline: 0; background: transparent;
+  color: inherit; font: inherit; line-height: inherit; }
+td .ed-tier { min-width: 2ch; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+td .ed-notes { resize: none; overflow: hidden; white-space: pre-wrap; }
 #summary td[data-edit]:hover { outline: 1px solid var(--split); outline-offset: -1px; }
 td[data-edit]:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
-td.editing { overflow: visible; z-index: var(--z-editing); }
-td.editing:not(.frozen) { position: relative; }
-.editor { position: absolute; left: 0; top: 0; z-index: var(--z-popover); background: var(--cell); border: 1px solid var(--accent); border-radius: var(--radius);
-  box-shadow: 0 2px 8px rgba(20, 30, 50, .16); padding: 10px; display: grid; gap: var(--s-2); min-width: 280px; text-align: left; font-size: 13px; cursor: auto; }
-.editor.flip { left: auto; right: 0; }
-.editor label { display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: 6px; font-weight: 600; color: var(--ink-2); }
-.editor input, .editor textarea { font: inherit; font-weight: 400; color: var(--fg); padding: 5px 7px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); width: 100%; box-sizing: border-box; }
-.editor input:focus, .editor textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-weak-2); }
-.editor .ed-tier { width: 72px; }
-.editor-notes { min-width: 440px; }
-.editor .ed-hint { color: var(--dim); font-size: 11.5px; font-weight: 400; }
 td.saving { opacity: .55; }
 td.saved { animation: saved 1.2s var(--ease); }
 @keyframes saved { from { background: var(--ok-bg); } to { background: inherit; } }
@@ -322,7 +317,6 @@ td.seeded.saving button.seed-btn { opacity: .5; }
 /* A1.2: a tiers row matched by tag only (no start.gg id on it yet): light blue, in place of the recency
    color (lib/view/render.js tierCellClass). Hover says so; a ✓ or an edit links it and the color goes. */
 #summary td.tier.match-tag, table.summary td.tier.match-tag { background: var(--tag-only-bg); color: var(--tag-only-fg); }
-.editor-tier { min-width: 160px; }
 
 /* ---- Schedule tab (T3; moved from conflicts/public/schedule.html) ---- */
 #schedulePanel { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
@@ -731,7 +725,7 @@ body.has-nav #accountBar { margin-left: calc(-1 * var(--nav-w)); }
 /* UX-22: text inputs, selects and textareas take the control border (--ctl-line, >= 3:1 on every surface);
    --line-strong stays for dividers and buttons. */
 .freeze-ctl select, .jump-ctl input, .add-t input, .upload-form input:not([type=file]), .upload-form select,
-dialog.account-dialog input, .editor input, .editor textarea, .s-bar select, .s-bar input, .game-more select,
+dialog.account-dialog input, .s-bar select, .s-bar input, .game-more select,
 #impSearch, .tiers-section select { border-color: var(--ctl-line); }
 /* UX-06: the home page's link field and the Tiers view's Export / Import and "Another game" take the app's styles. */
 .add-t input { background: var(--cell); color: var(--fg); }

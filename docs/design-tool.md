@@ -788,6 +788,8 @@ questions are older item numbers, not this amendment.)
   ("Alias for Skeleton, empty"). The header sort buttons are unchanged. The sheet's editor shows the
   seeding editor's hint ("Enter saves · Esc cancels"; Notes add "Shift+Enter new line"). The open
   gesture (single click here, double click in the seeding table) is unchanged and is Noah's call.
+  *(Changed by Amendment A8, 2026-12-03: the seeding table now opens on a single click too, and its
+  editor has no box and no hint.)*
 - **Sortable headers.** Every sortable table (the seeding table, a player's result tables, the compare
   panel's shared-events table, the schedule's block view, the Tiers sheet) has its header labels as
   buttons (Tab, Enter or Space sorts) and `aria-sort` on the sorted one only (`render.js`
@@ -939,3 +941,27 @@ event's full entrant list.
   drag, Save and the table's Seed column following it, Discard's and Close's questions, the results
   card and Show in table (docked and across two tabs), 182 rows. Not checked against the real
   start.gg: the upload dialog (the fake only), and a real second window (the test browser reused its tab).
+
+## Amendment A8 — Tier and Notes edit like a spreadsheet cell (Noah, 2026-12-03)
+
+Noah: "updating tier is the worst UX ever. this should be like updating a field in a sheet … i should
+just be editing the text in place", then "same goes for notes. this should feel like editing a
+spreadsheet". The floating editor box (label, number spinner, hint line; opened by a double click) is
+removed from the seeding table.
+
+- **One click edits.** A click on a Tier or Notes cell turns the cell's own text into the field: same
+  place, same size, no box, no label, no hint. Tier is a plain text field with its value selected; Notes
+  is a text area as tall as its text, caret at the end.
+- **Keys, as a sheet:** Enter saves and moves down a row in the same column; Tab or clicking away saves;
+  Esc cancels and puts the cell back. In Notes, Shift+Enter or Alt+Enter is a new line. On a focused
+  cell, Enter or F2 opens it, and typing starts the edit: a digit replaces the tier; a character is
+  **added to** a note, never put in its place (a stray key must not wipe a note; my call, amendable).
+- **The range** (0 to 10) is the server's rule only; the field carries no bound, and a refused value is
+  said in the status line with focus left on the cell.
+- **While a save is in flight** you can already be typing in the next cell: a re-sort that moves that
+  row keeps its field open and focused.
+- The Tiers sheet's editor is unchanged (it was already in place on one click).
+- Tests: `test/ux-polish.test.js` (the cell becomes the field, Esc restores it, Notes the same),
+  `test/review.test.js`, `test/outputs.test.js`. Checked in a browser on 2026-12-03 on a copy of the
+  data: click, type, Enter (saved, row moved, focus on the row below); a digit typed on a focused cell;
+  Esc; clicking from one Tier cell straight to another; a refused 99; a two-line note.

@@ -219,7 +219,12 @@
       ordered = seedOrdered();
       const at = new Map(ordered.map((p, i) => [String(p.player_id), i]));
       const rows = [...mainBody.rows].sort((a, b) => at.get(a.dataset.pid) - at.get(b.dataset.pid));
+      // A Tier field open in another row (the user clicked on to it while this save was in flight)
+      // rides along: moving its row drops focus, which must not read as "clicked away", so it is put back.
+      const ed = editing;
+      if (ed) ed.moving = true;
       mainBody.append(...rows);
+      if (ed) { ed.moving = false; if (editing === ed && document.activeElement !== ed.input) ed.input.focus(); }
       for (const tr of table.querySelectorAll('tbody tr[data-pid]')) tr.dataset.i = String(at.get(tr.dataset.pid));
     }
     applyFreeze();
@@ -839,58 +844,80 @@
     rows.forEach((tr, k) => { tr.dataset.i = String(k); });
   }
 
-  // ---- Editing Tier and Notes: double-click a cell, or focus it and press Enter (or F2). ---------
-  // Enter saves, Esc cancels, clicking away saves (spreadsheet conventions). Notes: Shift+Enter is
-  // a new line. Saves go to registry/tiers.csv via POST .../player/<id>; only that row re-renders.
+  // ---- Editing Tier and Notes: in place, as a sheet cell does ---------------------------------------
+  // Click the cell (or focus it and type, or press Enter / F2) and the cell's own text becomes the
+  // field: no box, no label. Enter saves and moves down a row, Tab and clicking away save, Esc cancels.
+  // In Notes, Shift+Enter (or Alt+Enter) is a new line and the field grows with the text.
+  // Saves go to registry/tiers.csv via POST .../player/<id>; only that row re-renders.
   let editing = null;
-  function openEditor(td) {
+  const editCellOf = (pid, kind) => table.querySelector(`tbody tr[data-pid="${CSS.escape(String(pid))}"] td[data-edit="${kind}"]`);
+  function openEditor(td, typed) {
     if (editing || !td || !td.dataset.edit) return;
     const tr = td.closest('tr'), pid = tr.dataset.pid, n = ctx.notes[pid] || {};
     const kind = td.dataset.edit;
-    const box = document.createElement('div');
-    box.className = `editor editor-${kind}`;
+    const p = byId.get(String(pid));
+    const was = td.innerHTML;
+    let input;
     if (kind === 'tier') {
-      // The bounds are the server's rule (lib/view/model.js MIN_TIER / MAX_TIER: one source, A4-6).
-      box.innerHTML = `<label>Tier <input class="ed-tier" type="number" min="${M.MIN_TIER}" max="${M.MAX_TIER}" step="1"></label>`
-        + '<div class="ed-hint">Enter saves · Esc cancels</div>';
-      box.querySelector('.ed-tier').value = Number.isFinite(n.tier) ? n.tier : '';
+      // A plain field: no spinner, no bounds. The range is the server's rule (lib/view/model.js
+      // MIN_TIER / MAX_TIER: one source, A4-6); a refused value is said in the status line.
+      td.innerHTML = '<input class="ed-tier" type="text" inputmode="numeric" size="2" maxlength="3" autocomplete="off">';
+      input = td.querySelector('.ed-tier');
+      // A typed digit replaces the value, as in a sheet.
+      input.value = typed != null ? typed : (Number.isFinite(n.tier) ? String(n.tier) : '');
     } else {
-      box.innerHTML = '<textarea class="ed-notes" rows="4" placeholder="notes"></textarea><div class="ed-hint">Enter saves · Shift+Enter new line · Esc cancels</div>';
-      box.querySelector('.ed-notes').value = n.notes || '';
+      td.innerHTML = '<textarea class="ed-notes" rows="1"></textarea>';
+      input = td.querySelector('.ed-notes');
+      // A typed character is added to the note, never put in its place: a stray key must not wipe one.
+      input.value = (n.notes || '') + (typed || '');
     }
+    input.setAttribute('aria-label', `${kind === 'tier' ? 'Tier' : 'Notes'} for ${p ? p.gamer_tag : 'this player'}`);
     td.classList.add('editing');
-    td.appendChild(box);
-    // Near the window's right edge the popover hangs left from the cell instead of running off-screen.
-    const edge = document.documentElement.clientWidth - 8;
-    if (td.getBoundingClientRect().left + box.offsetWidth > edge) box.classList.add('flip');
-    editing = { td, tr, pid, kind, box };
-    const first = box.querySelector('input,textarea');
-    first.focus();
-    if (first.select) first.select();
-    box.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Escape') { ev.preventDefault(); closeEditor(false); }
-      else if (ev.key === 'Enter' && !(kind === 'notes' && ev.shiftKey)) { ev.preventDefault(); closeEditor(true); }
+    const ed = editing = { td, tr, pid, kind, input, was, moving: false };
+    // Notes: the field is as tall as its text.
+    const grow = () => { if (kind === 'notes' && input.style) { input.style.height = 'auto'; input.style.height = `${input.scrollHeight}px`; } };
+    grow();
+    input.focus();
+    if (kind === 'tier' && typed == null) { if (input.select) input.select(); }
+    else if (input.setSelectionRange) input.setSelectionRange(input.value.length, input.value.length);
+    input.addEventListener('input', grow);
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') { ev.preventDefault(); closeEditor(false); return; }
+      if (ev.key !== 'Enter') return;
+      if (kind === 'notes' && ev.shiftKey) return;   // a new line
+      ev.preventDefault();
+      if (kind === 'notes' && ev.altKey) { input.setRangeText('\n', input.selectionStart, input.selectionEnd, 'end'); grow(); return; }
+      closeEditor(true, { down: true });
     });
-    box.addEventListener('focusout', (ev) => { if (!box.contains(ev.relatedTarget)) closeEditor(true); });
-    box.addEventListener('dblclick', (ev) => ev.stopPropagation());
-    box.addEventListener('click', (ev) => ev.stopPropagation());
+    // Focus leaving the field saves. A row being moved by a re-sort (refreshSeeds) is not that.
+    input.addEventListener('focusout', () => {
+      if (ed.moving || document.activeElement === input) return;
+      if (editing === ed) closeEditor(true, { away: true });
+    });
   }
-  async function closeEditor(save) {
+  // away: focus already went somewhere else (a click, Tab), so it is left there. down: Enter, which
+  // lands on the same column of the row that was under this one (a tier edit can move this row).
+  async function closeEditor(save, { away = false, down = false } = {}) {
     if (!editing) return;
-    const { td, pid, kind, box } = editing;
+    const { td, pid, kind, input, was } = editing;
     editing = null;
-    const fields = kind === 'tier'
-      ? { tier: box.querySelector('.ed-tier').value.trim() }
-      : { notes: box.querySelector('.ed-notes').value };
-    box.remove();
+    const fields = kind === 'tier' ? { tier: String(input.value).trim() } : { notes: input.value };
+    let belowPid = null;
+    if (down) {
+      const cells = [...table.querySelectorAll(`tbody td[data-edit="${kind}"]`)];
+      const below = cells[cells.indexOf(td) + 1];
+      belowPid = below ? below.closest('tr').dataset.pid : null;
+    }
+    td.innerHTML = was;
     td.classList.remove('editing');
-    if (!save) { td.focus(); return; }
+    const land = (cell) => { if (!away && cell) { cell.focus({ preventScroll: true }); cell.scrollIntoView({ block: 'nearest' }); } };
+    if (!save) { land(td); return; }
     showNote('');
     const n = ctx.notes[pid] || {};
     const same = kind === 'tier'
       ? String(Number.isFinite(n.tier) ? n.tier : '') === fields.tier
       : (n.notes || '') === fields.notes;
-    if (same) { td.focus(); return; }
+    if (same) { land((belowPid && editCellOf(belowPid, kind)) || td); return; }
     td.classList.add('saving');
     let res, body;
     try {
@@ -898,7 +925,7 @@
       body = await res.json().catch(() => ({}));
     } catch (err) { body = { error: err.message }; res = { ok: false }; }
     td.classList.remove('saving');
-    if (!res.ok) { notSaved(body, [td]); return; }
+    if (!res.ok) { notSaved(body, [td]); land(td); return; }   // not saved: stay on the cell, to try again
     showMsg('');
     ctx.notes[pid] = { ...n, tier: body.tier == null ? undefined : body.tier, notes: body.notes,
       last_reviewed_on: body.last_reviewed_on, last_reviewed_tournament: body.last_reviewed_tournament,
@@ -911,11 +938,11 @@
     if (kind === 'tier') {
       refreshSeeds();
       tell({ type: 'tiers-changed', game: G });   // an open seeding list reads the tiers again
-      const cell = table.querySelector(`tbody tr[data-pid="${CSS.escape(pid)}"] td[data-edit="tier"]`);
-      if (cell && document.activeElement !== cell) { cell.focus({ preventScroll: true }); cell.scrollIntoView({ block: 'nearest' }); }
     }
+    land((belowPid && editCellOf(belowPid, kind)) || editCellOf(pid, kind));
   }
-  function rerenderRow(pid, focusKind) {
+  // flashKind: the cell ('tier' / 'notes') that shows the "saved" flash; focus is the caller's to place.
+  function rerenderRow(pid, flashKind) {
     const p = byId.get(String(pid));
     const html = R.summaryRow(p, ctx, { app: true });
     rowHtml.set(String(pid), html);
@@ -925,22 +952,25 @@
       const fresh = tmp.firstElementChild;
       fresh.dataset.i = tr.dataset.i;
       tr.replaceWith(fresh);
-      const cell = fresh.querySelector(`td[data-edit="${focusKind}"]`);
-      if (cell) { cell.classList.add('saved'); setTimeout(() => cell.classList.remove('saved'), 1200); cell.focus(); }
+      const cell = fresh.querySelector(`td[data-edit="${flashKind}"]`);
+      if (cell) { cell.classList.add('saved'); setTimeout(() => cell.classList.remove('saved'), 1200); }
     }
     applyFreeze();
     layoutPins();
     syncSel();
     if (cmp.on && cmp.ids.includes(String(pid))) renderCompare();
   }
-  table.addEventListener('dblclick', (ev) => {
+  table.addEventListener('click', (ev) => {
     const td = ev.target.closest('td[data-edit]');
-    if (td) { ev.preventDefault(); openEditor(td); }
+    if (td) openEditor(td);
   });
   table.addEventListener('keydown', (ev) => {
-    if (ev.key !== 'Enter' && ev.key !== 'F2') return;
     const td = ev.target.closest && ev.target.closest('td[data-edit]');
-    if (td && ev.target === td) { ev.preventDefault(); openEditor(td); }
+    if (!td || ev.target !== td) return;
+    if (ev.key === 'Enter' || ev.key === 'F2') { ev.preventDefault(); openEditor(td); return; }
+    // Typing on a focused cell starts the edit, as a sheet does: a digit in Tier, any character in Notes.
+    if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.key.length !== 1) return;
+    if (td.dataset.edit === 'tier' ? /[0-9]/.test(ev.key) : true) { ev.preventDefault(); openEditor(td, ev.key); }
   });
 
   // ---- Compare by selecting rows: tick two rows' boxes. A third tick replaces the older pick. ----

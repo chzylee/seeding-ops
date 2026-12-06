@@ -213,6 +213,14 @@ function tiersPage(tiersFile, game) {
   const others = known.filter((g) => !tabs.includes(g.id));
   const pick = readError || !others.length ? '' : `<label class="game-more">Another game <select id="tierNewGame"><option value="">Choose…</option>${others.map((g) => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('')}</select></label>`;
   const off = readError || !current ? ' disabled' : '';
+  // Amendment A9: the example tiers that ship with the app, offered on their own game's tab while that
+  // game has no row here. A click loads them (POST /api/tiers/example); nothing is loaded otherwise.
+  const ex = readError ? null : share.exampleTiers(ROOT);
+  // "October 2026": the month of the example's newest review, so the page can say how old it is.
+  const exAsOf = ex && ex.reviewed.latest ? new Date(`${ex.reviewed.latest}T00:00:00Z`).toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : '';
+  const exBtn = ex && current === ex.game.id && !mine.some((g) => g.id === current)
+    ? `
+<button type="button" id="tierExample" data-count="${ex.count}" data-as-of="${esc(exAsOf)}" title="Adds ${ex.count} ${esc(nameOf(current))} players with tiers${exAsOf ? `, as they stood in ${esc(exAsOf)}` : ''}, so you can see how tiers work. You can change any of them afterwards.">Load example tiers</button>` : '';
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tiers</title><link rel="stylesheet" href="/static/app.css"><script src="/static/theme.js"></script><script src="/static/busy.js"></script><script src="/static/account.js" defer></script><script src="/static/update.js" defer></script>
 <body class="index tiers-view has-nav">${skipLink('#tierTable')}${navHtml('tiers')}<main class="wide"><h1>Tiers</h1>
@@ -221,7 +229,7 @@ ${readError ? `<p id="tierReadError" class="err data-notice warn" role="alert">$
 <div class="game-tabs-row"><nav class="game-tabs" aria-label="Games">${tabHtml}</nav>${pick}</div>
 <div class="tier-tools" data-game="${esc(current || '')}" data-game-name="${esc(current ? nameOf(current) : '')}" id="tierTools">
 <button type="button" id="tierExport"${off}>Export…</button>
-<button type="button" id="tierImport"${off}>Import…</button>
+<button type="button" id="tierImport"${off}>Import…</button>${exBtn}
 <input type="file" id="tierFile" accept=".csv,text/csv" hidden data-max-bytes="${TIERS_BODY_MAX}"><span id="tierMsg" class="status" role="status" aria-live="polite"></span></div>
 <section id="importPanel" class="import-panel" hidden aria-labelledby="impTitle"><div class="imp-bar"><h2 id="impTitle">Import</h2>
 <label class="imp-find">Find <input id="impSearch" type="search" placeholder="tag or alias" autocomplete="off" spellcheck="false"></label>
@@ -830,6 +838,13 @@ function createApp(opts = {}) {
         const args = { csv: fields.csv, gameId: game, fileName: typeof fields.file_name === 'string' ? fields.file_name.slice(0, 200) : null, gameName: known && known.name, ...tiersOpt() };
         if (p.endsWith('/preview')) return json(res, 200, share.previewImport(args));
         return json(res, 200, share.applyImport({ ...args, fingerprint: fields.fingerprint, take: fields.take, now: nowDate() }));
+      }
+      // Amendment A9: the example tiers into their game, only while that game has no row here.
+      if (p === '/api/tiers/example') {
+        if (method !== 'POST') return send(res, 405, 'Method not allowed');
+        requireApp(req);
+        const fields = await readBody(req);
+        return json(res, 200, share.loadExample({ codeRoot: ROOT, gameId: fields.game_id == null ? null : String(fields.game_id).trim(), now: nowDate(), ...tiersOpt() }));
       }
       if (p === '/api/notices/dismiss') {
         if (method !== 'POST') return send(res, 405, 'Method not allowed');

@@ -9,6 +9,8 @@
 //             the cell saves, Esc cancels (the hint under the input says so, as the seeding editor's does). Each save is POST /api/tiers/row: the same registry/tiers.csv,
 //             the same atomic write and the same rule as an edit while seeding (lib/view/data.js)
 //   export    this game's tiers as a shareable file (GET /api/tiers/export.csv)
+//   example   the tiers that ship with the app, on their game's tab while it has no row here: one
+//             click (and a yes) loads them (POST /api/tiers/example; Amendment A9)
 //   import    a file for this game: when the game has no row here at all it is taken as it is, with
 //             no review (the message says what was skipped); otherwise a diff, one row per player whose tier would change (current left,
 //             incoming right), approved one row, a selection, or every row listed (the search
@@ -23,6 +25,7 @@
   const game = tools.dataset.game || '';
   const gameName = tools.dataset.gameName || '';
   const table = $('tierTable'), empty = $('tierEmpty'), msg = $('tierMsg');
+  const example = $('tierExample');   // only rendered on the example's own game while it is empty here
   const H = { 'X-Seeding-App': '1', 'Content-Type': 'application/json' };
   const say = (t, err) => { msg.textContent = t || ''; msg.classList.toggle('err', !!err); };
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
@@ -46,7 +49,8 @@
   function draw() {
     table.innerHTML = R.tiersTable(shown(), sort, active);
     empty.hidden = rows.length > 0;
-    empty.textContent = rows.length ? '' : `No ${gameName || 'tiers'} players yet.`;
+    empty.textContent = rows.length ? '' : `No ${gameName || 'tiers'} players yet.${example && !example.hidden ? ` To see how tiers look, click Load example tiers: it adds ${example.dataset.count} players.` : ''}`;
+    if (example && rows.length) example.hidden = true;
   }
   async function load() {
     if (!game) return;
@@ -177,6 +181,20 @@
     say('Saved.');
     return r;
   }
+
+  // ---- The example tiers (Amendment A9) ----
+  if (example) example.addEventListener('click', async () => {
+    const asOf = example.dataset.asOf ? `, as they stood in ${example.dataset.asOf}` : '';
+    if (!window.confirm(`Add ${example.dataset.count} example players to ${gameName}?\n\nThese are example tiers for trying the app${asOf}. You can change any of them afterwards.`)) return null;
+    example.disabled = true;
+    say('Loading the example…');
+    const r = await postJson('/api/tiers/example', { game_id: game });
+    example.disabled = false;
+    if (!r.ok) { say(r.body.error || 'Not loaded.', true); await load(); return r; }
+    await load();
+    say(`${plural(r.body.added, 'example player')} added to ${gameName}.`);
+    return r;
+  });
 
   // ---- Export ----
   $('tierExport').addEventListener('click', async () => {

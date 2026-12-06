@@ -120,6 +120,14 @@ your notes). It lives in the `alias` column of `registry/tiers.csv`; a file from
 such column and reads as it is, and the first save adds the column, blank and last (after every
 other column, so nothing reading the file by column position moves), keeping every row.
 
+**Example tiers.** A new tiers table is empty. To see what a filled one looks like, open the Tiers
+view: on the Melty Blood Actress Again Current Code tab, while that game has no players of yours,
+there is a **Load example tiers** button. It asks first, then adds 725 players with a tier each
+(no notes or aliases). The 107 of them that were reviewed keep that review, so **Last reviewed** shows
+its date (October 2026) and you can tell how old the tiers are. Nothing is added unless you click it,
+and the button is gone once the game has players. The example is `config/example-tiers.csv`; `node scripts/example-tiers.js` rewrites
+it from `registry/tiers.csv`. The example stays once loaded: there is no button that removes it.
+
 **Share tiers with another organizer.** In the Tiers view, for the game tab you are on.
 **Export…** saves that game's tiers as a CSV: each tiered player's tier, tags, start.gg player id and
 discriminator. Your alias, notes, review dates and tournaments, `decided_on`, `source` and the

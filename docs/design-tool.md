@@ -965,3 +965,35 @@ removed from the seeding table.
   `test/review.test.js`, `test/outputs.test.js`. Checked in a browser on 2026-12-03 on a copy of the
   data: click, type, Enter (saved, row moved, focus on the row below); a digit typed on a focused cell;
   Esc; clicking from one Tier cell straight to another; a refused 99; a two-line note.
+
+## Amendment A9 — Example tiers, loaded on request (Noah, 2026-12-05)
+
+Noah: "i think we should also package my mbaacc tiers as a basis for demonstrating tiers", then
+"Yes, build A" (a Load example tiers button, tiers only; not a pre-filled table, not a file to download).
+
+- **A new table is still empty.** The installer and the portable ZIP still make `registry/tiers.csv`
+  from the empty template. The example is a separate file, `config/example-tiers.csv`, and `config/`
+  already ships in both.
+- **What is in it:** Noah's MBAACC table (game 22407) in the shape an export writes (game, player id,
+  discriminator, tags, tier) plus each player's last review: the day and the tournament. No notes,
+  alias, region or placements. 726 rows; one row
+  above the top tier (11) is written as 10, because an import refuses anything higher (my call,
+  amendable). `scripts/example-tiers.js` rewrites the file from `registry/tiers.csv`.
+- **Where the button is:** the Tiers view, on the example's own game tab, only while that game has no
+  row in this table. That tab is the first one a new user sees. The empty-table line names the button.
+- **The click** asks first ("Add 725 example players to …?"), then `POST /api/tiers/example` loads the
+  file through the import's own review and write (`lib/tiers-share.js` `loadExample`): 725 players are
+  added (two rows of the file share a tag; the second is a repeat), each row's `source` reads
+  "import <day> from the example tiers". A game that has rows answers 409 and nothing is written.
+- **The dates** (Noah, 2026-12-05: "the last edited date can also show up, which would be around
+  october 2026"). I took this as the Last reviewed column, the one date the Tiers view shows (my reading,
+  amendable): the 107 example players with a review keep it (2026-10-16 at eclipse-1st-cour), so the
+  column and the seeding table's tier hover say how old the tier is; the other 618 show no date. The
+  button's tooltip and the question say "as they stood in October 2026" (the month of the newest
+  review in the file). Only the example carries reviews: an ordinary Import of the same file takes the
+  tiers and never the reviews. `decided_on` is still the day the example was loaded; it is shown nowhere.
+- **No remove button** (Noah, 2026-12-05: "they can just leave it in"). Rows can be re-tiered one by
+  one; taking all of them out means editing `tiers.csv`.
+- Tests: `test/tiers-example.test.js` (the file's columns and rows, where the button shows, No and Yes
+  on the question, the reviews that come with it and that an ordinary Import takes none, the route's
+  refusals, that `config/` ships and the table stays the template).

@@ -8,25 +8,31 @@
 	checks the bar shows nothing new. Then:
 	  up to date        a green "✓", titled and labelled "Up to date · v0.2.0" (quiet; a click checks again)
 	  check failed      "v0.2.0", titled "Couldn't check for updates" (never an error)
-	  newer, installed  "⚠️ Latest: v0.3.0" + Update (+ What's new): one confirm dialog, then the
-	                    server downloads, checks the signature, starts the installer and closes the app;
-	                    the installer reopens it (lib/update.js)
+	  newer, installed  "⚠️ Latest: v0.3.0" + Update (+ What's new). Two clicks, nothing out of sight
+	                    (Amendment A10; Noah, 2026-12-06):
+	                      Update              the server downloads and checks the installer; the bar shows
+	                                          "Downloading v0.3.0…" with a progress bar; the app stays usable
+	                      Install and restart "v0.3.0 is ready to install": the installer's own progress
+	                                          window opens, the app closes, the installer reopens it
+	                    The download belongs to the server, so every page shows the same progress.
 	  newer, elsewhere  "⚠️ Latest: v0.3.0" + Download (a checkout, the portable ZIP, no key)
 	  checkout          "v0.2.0 (dev)" when nothing newer exists
-	Update is disabled while a pull, schedule pull, archive or push runs (GET /api/update's busy, read
-	every few seconds while an update is on offer); the server refuses then too.
+	Install and restart is disabled while a pull, schedule pull, archive or push runs (GET /api/update's
+	busy, read every few seconds while an update is on offer); the server refuses then too. Downloading
+	closes nothing, so Update is not held back.
 */
 (function () {
 	'use strict';
 	if (window.UpdateBar) return;
 	var H = { 'X-Seeding-App': '1', 'Content-Type': 'application/json' };
 	var POLL_MS = 4000;
+	var FAST_MS = 500;        // while downloading: the progress bar
 	var BUSY_TITLE = 'Finish the current pull or push first';
 	var st = null;            // the server's answer; null while checking
-	var phase = 'idle';       // 'idle' | 'downloading' | 'installing' | 'failed'
+	var phase = 'idle';       // 'idle' | 'starting' (the download was asked for) | 'installing' | 'failed'
 	var failReason = '';
-	var polling = false;
-	var area, text, btn, retry, link, dlg;
+	var pollSeq = 0, pollMs = 0;   // the pending read of GET /api/update: which one, and how soon
+	var area, text, bar, pct, btn, retry, link;
 
 	var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
 	var v = function (x) { return 'v' + String(x || '').replace(/^v/i, ''); };
@@ -39,17 +45,27 @@
 
 	function el(tag, id, cls) { var e = document.createElement(tag); e.id = id; if (cls) e.className = cls; return e; }
 
-	function setText(s, title) { text.textContent = s; text.title = title || ''; }
+	// The status is a live region: it is only written when its words change, so a progress tick is not re-announced.
+	function setText(s, title) { if (text.textContent !== s) text.textContent = s; text.title = title || ''; }
+
+	function ready() { var d = st && st.download; return !!(d && d.state === 'ready' && d.version === st.latest); }
+	function downloading() { var d = st && st.download; return phase === 'starting' || !!(d && d.state === 'downloading'); }
+	var mb = function (n) { return (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB'; };
 
 	function render() {
-		btn.hidden = true; retry.hidden = true; link.hidden = true;
+		btn.hidden = true; retry.hidden = true; link.hidden = true; bar.hidden = true; pct.hidden = true;
 		area.classList.toggle('available', false);
 		if (!st) { area.hidden = true; return; }   // checking: nothing new
 		area.hidden = false;
 		var cur = v(st.current);
-		if (phase === 'downloading') return setText('Downloading update…');
-		if (phase === 'installing' || st.updating) return setText('Installing update… Seeding Ops will reopen in a moment.');
-		if (phase === 'failed') { setText('Update failed. Try again later.', failReason); retry.hidden = false; return; }
+		var d = st.download;
+		if (phase === 'installing' || st.updating) return setText('Installing… Seeding Ops closes, and reopens when it is done.');
+		if (phase === 'failed' || (d && d.state === 'failed')) {
+			setText('Update failed.', failReason || (d && d.error) || '');
+			retry.hidden = false;
+			if (st.releases_page) { link.href = st.releases_page; link.textContent = 'Release page'; link.hidden = false; }
+			return;
+		}
 		if (st.ok === false) {   // no error shown: the version, which a click checks again (audit, final #1)
 			text.title = '';
 			text.innerHTML = '<button type="button" class="update-recheck">' + esc(cur + (st.dev ? ' (dev)' : '')) + '</button>';
@@ -68,7 +84,18 @@
 			return;
 		}
 		area.classList.toggle('available', true);
-		setText('⚠️ Latest: ' + v(st.latest));
+		if (downloading()) {
+			var got = (d && d.received) || 0, total = (d && d.total) || 0;
+			setText('Downloading ' + v(st.latest) + '…');
+			bar.hidden = false;
+			if (total > 0) { bar.max = total; bar.value = Math.min(got, total); pct.textContent = Math.floor(100 * Math.min(got, total) / total) + '%'; }
+			else { bar.removeAttribute('value'); pct.textContent = got ? mb(got) : ''; }   // size unknown: a moving bar and the amount so far
+			pct.hidden = !pct.textContent;
+			poll();
+			return;
+		}
+		var isReady = ready();
+		setText(isReady ? v(st.latest) + ' is ready to install' : '⚠️ Latest: ' + v(st.latest));
 		if (st.releases_page) {
 			link.href = st.releases_page;
 			link.textContent = st.can_install ? "What's new" : 'Download';
@@ -76,10 +103,20 @@
 		}
 		if (st.can_install) {
 			btn.hidden = false;
-			btn.disabled = !!st.busy;
-			btn.title = st.busy ? BUSY_TITLE : 'Update to ' + v(st.latest);
+			btn.textContent = isReady ? 'Install and restart' : 'Update';
+			// Downloading closes nothing; installing restarts the app, so it waits for a pull or push.
+			btn.disabled = isReady && !!st.busy;
+			btn.title = !isReady ? 'Download ' + v(st.latest)
+				: st.busy ? BUSY_TITLE
+				: 'Seeding Ops closes, installs ' + v(st.latest) + ' and reopens. Your tiers, tournaments and start.gg connection are kept.';
 			poll();
 		}
+	}
+
+	// The local part of the server's answer (GET /api/update, and what the download route returns).
+	function merge(b) {
+		if (!st || !b) return;
+		st.busy = !!b.busy; st.updating = b.updating || null; st.download = b.download || null;
 	}
 
 	function take(res) {
@@ -93,70 +130,81 @@
 		return post('/api/update/check', { force: true }).then(take);
 	}
 
-	// While Update is on offer: keep its busy state current (GET /api/update is local, no GitHub).
+	// While an update is on offer or downloading: keep busy and the download's progress current
+	// (GET /api/update is local, no GitHub). Twice a second while downloading, else every few seconds.
+	// A read already due at least as soon is left alone; a slow one is replaced when a fast one is
+	// needed, so the progress bar moves from the first half second.
 	function poll() {
-		if (polling) return;
-		polling = true;
+		var ms = downloading() ? FAST_MS : POLL_MS;
+		if (pollMs && pollMs <= ms) return;
+		var mine = ++pollSeq;
+		pollMs = ms;
 		setTimeout(function () {
-			polling = false;
-			if (phase !== 'idle' || !st || !st.available || !st.can_install) return;
+			if (mine !== pollSeq) return;   // replaced by a sooner one
+			pollMs = 0;
+			if (phase === 'installing' || phase === 'failed' || !st || !st.available || !st.can_install) return;
 			fetch('/api/update', { cache: 'no-store', headers: { 'X-Seeding-App': '1' } })
 				.then(function (r) { return r.json(); })
-				.then(function (b) { st.busy = !!b.busy; st.updating = b.updating || null; render(); })
+				.then(function (b) { merge(b); render(); })
 				.catch(function () { poll(); });
-		}, POLL_MS);
+		}, ms);
 	}
 
-	function openDialog() {
-		if (btn.disabled || dlg.open) return;
-		dlg.querySelector('h2').textContent = 'Update to ' + v(st.latest) + '?';
-		dlg.showModal();
-		dlg.querySelector('.go').focus();
-	}
-
-	function install() {
-		phase = 'downloading';
+	// Step one: the server downloads and checks the installer. Nothing closes.
+	function startDownload() {
+		phase = 'starting'; failReason = '';
+		if (st.download && st.download.state === 'failed') st.download = null;
 		render();
-		return post('/api/update/install', { version: st.latest }).then(function (res) {
-			if (res.ok) phase = 'installing';
-			else { phase = 'failed'; failReason = res.body.error || 'The update could not be installed.'; }
+		return post('/api/update/download', { version: st.latest }).then(function (res) {
+			if (res.ok) { phase = 'idle'; merge(res.body); }
+			else { phase = 'failed'; failReason = res.body.error || 'The update could not be downloaded.'; }
 			render();
 		});
 	}
 
+	// Step two: the installer opens in view, the app closes, the installer reopens it.
+	function install() {
+		phase = 'installing'; failReason = '';
+		render();
+		return post('/api/update/install', { version: st.latest }).then(function (res) {
+			if (!res.ok) {
+				phase = 'failed'; failReason = res.body.error || 'The update could not be installed.';
+				// The download is gone or no longer genuine: Retry fetches it again.
+				if (/^(gone|bad-signature|not-downloaded)$/.test(res.body.kind || '')) st.download = null;
+			}
+			render();
+		});
+	}
+
+	function go() { if (btn.disabled) return null; return ready() ? install() : startDownload(); }
+
 	function mount() {
-		var bar = window.Account && window.Account.bar && window.Account.bar();
-		if (!bar || area) return;
+		if (!(window.Account && window.Account.bar && window.Account.bar()) || area) return;
 		area = el('span', 'updateArea', 'update');
 		area.hidden = true;
 		text = el('span', 'updateStatus', 'update-text');
 		text.setAttribute('role', 'status');
 		text.setAttribute('aria-live', 'polite');
 		text.setAttribute('aria-atomic', 'true');
+		bar = el('progress', 'updateProgress', 'update-progress');
+		bar.setAttribute('aria-label', 'Update download');
+		bar.hidden = true;
+		pct = el('span', 'updatePct', 'update-pct');
+		pct.setAttribute('aria-hidden', 'true');
+		pct.hidden = true;
 		btn = el('button', 'updateBtn', 'update-go');
 		btn.type = 'button'; btn.textContent = 'Update'; btn.hidden = true;
 		retry = el('button', 'updateRetry', 'update-retry');
 		retry.type = 'button'; retry.textContent = 'Retry'; retry.hidden = true;
 		link = el('a', 'updateLink', 'update-link');
 		link.target = '_blank'; link.rel = 'noopener'; link.hidden = true;
-		area.appendChild(text); area.appendChild(btn); area.appendChild(retry); area.appendChild(link);
-		bar.insertBefore(area, bar.querySelector('.theme-switch'));   // the theme switch stays last, at the right
+		[text, bar, pct, btn, retry, link].forEach(function (e) { area.appendChild(e); });
+		var home = window.Account.bar();
+		home.insertBefore(area, home.querySelector('.theme-switch'));   // the theme switch stays last, at the right
 
-		dlg = el('dialog', 'updateDialog', 'account-dialog');
-		dlg.setAttribute('aria-labelledby', 'updateDialogTitle');
-		dlg.innerHTML = '<form method="dialog" class="account-form">'
-			+ '<h2 id="updateDialogTitle"></h2>'
-			+ '<p class="dim">Seeding Ops will close, install the update, and reopen. Your tiers, tournaments and start.gg connection are kept.</p>'
-			+ '<div class="actions"><button type="button" class="go">Update</button><button type="button" class="plain cancel">Cancel</button></div>'
-			+ '</form>';
-		document.body.appendChild(dlg);
-
-		btn.addEventListener('click', openDialog);
-		retry.addEventListener('click', install);
-		dlg.querySelector('.go').addEventListener('click', function () { var p = install(); dlg.close(); return p; });
-		dlg.querySelector('.cancel').addEventListener('click', function () { dlg.close(); });
-		// Cancel, Esc or the backdrop: focus goes back to Update.
-		dlg.addEventListener('close', function () { if (phase === 'idle' && !btn.hidden) btn.focus(); });
+		btn.addEventListener('click', go);
+		// Retry repeats the step that failed: install when the download is still good, else download.
+		retry.addEventListener('click', function () { phase = 'idle'; return ready() ? install() : startDownload(); });
 
 		return post('/api/update/check').then(take);
 	}

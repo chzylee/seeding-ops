@@ -70,7 +70,61 @@ test('update: download takes only this repo\'s release links, needs a key and a 
   assert.deepStrictEqual(fs.readdirSync(tmpDir), [], 'nothing written for a refused download');
   const out = await U.download({ fetchImpl, info, config: config(s.pubkey), tmpDir });
   assert.strictEqual(out, path.join(tmpDir, 'Seeding-Ops-0.3.0-setup.exe'));
+  assert.strictEqual(out, U.installerPath(tmpDir, '0.3.0'));
   assert.ok(fs.readFileSync(out).equals(file));
+});
+
+// Amendment A10: the page shows a progress bar, so the download says how far it is.
+test('update: download reports progress as the bytes arrive, against the size GitHub gives (0 when it gives none)', async () => {
+  const s = makeSigner();
+  const parts = [Buffer.from('MZ part one, '), Buffer.from('part two, '), Buffer.from('part three')];
+  const file = Buffer.concat(parts);
+  const info = { latest: '0.3.0', url: installerUrl('0.3.0'), signature: s.sign(file) };
+  const streamed = (headers) => async () => new Response(new ReadableStream({ start(c) { for (const p of parts) c.enqueue(new Uint8Array(p)); c.close(); } }), { status: 200, headers });
+  const run = async (headers) => {
+    const seen = [];
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'seeding-update-'));
+    const out = await U.download({ fetchImpl: streamed(headers), info, config: config(s.pubkey), tmpDir, onProgress: (received, total) => seen.push([received, total]) });
+    assert.ok(fs.readFileSync(out).equals(file));
+    return seen;
+  };
+  const n = file.length;
+  assert.deepStrictEqual(await run({ 'content-length': String(n) }), [[0, n], [parts[0].length, n], [parts[0].length + parts[1].length, n], [n, n]]);
+  assert.deepStrictEqual((await run({})).map((x) => x[1]), [0, 0, 0, 0], 'no size: the total stays 0');
+  // A download that breaks part way is "unreachable" (try again), and nothing is written.
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'seeding-update-'));
+  const broken = async () => new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array(parts[0])); c.error(new Error('socket hang up')); } }), { status: 200 });
+  await assert.rejects(U.download({ fetchImpl: broken, info, config: config(s.pubkey), tmpDir }), (e) => e.kind === 'unreachable' && /stopped part way/.test(e.message));
+  assert.deepStrictEqual(fs.readdirSync(tmpDir), []);
+});
+
+test('update: an installer already in the temp folder is used when it is still this release\'s file, and downloaded again when it is not', async () => {
+  const s = makeSigner();
+  const file = Buffer.from('MZ fake installer');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'seeding-update-'));
+  const info = { latest: '0.3.0', url: installerUrl('0.3.0'), signature: s.sign(file) };
+  let fetched = 0;
+  const fetchImpl = async () => { fetched++; return reply(200, file); };
+  fs.writeFileSync(U.installerPath(tmpDir, '0.3.0'), file);
+  const seen = [];
+  await U.download({ fetchImpl, info, config: config(s.pubkey), tmpDir, onProgress: (r, t) => seen.push([r, t]) });
+  assert.deepStrictEqual([fetched, seen], [0, [[file.length, file.length]]], 'no request: the copy on disk verifies');
+  fs.writeFileSync(U.installerPath(tmpDir, '0.3.0'), Buffer.from('MZ left over from something else'));
+  const out = await U.download({ fetchImpl, info, config: config(s.pubkey), tmpDir });
+  assert.strictEqual(fetched, 1);
+  assert.ok(fs.readFileSync(out).equals(file), 'replaced with the genuine file');
+});
+
+test('update: the downloaded file is checked again before it runs: gone, or changed since the download, is refused', () => {
+  const s = makeSigner();
+  const file = Buffer.from('MZ fake installer');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'seeding-update-'));
+  const p = U.installerPath(tmpDir, '0.3.0');
+  assert.throws(() => U.verifyFile(p, s.sign(file), s.pubkey), (e) => e.kind === 'gone' && /antivirus/.test(e.message));
+  fs.writeFileSync(p, file);
+  U.verifyFile(p, s.sign(file), s.pubkey);
+  fs.writeFileSync(p, Buffer.from('MZ swapped'));
+  assert.throws(() => U.verifyFile(p, s.sign(file), s.pubkey), (e) => e.kind === 'bad-signature');
 });
 
 // Audit #5: the link check compared the raw string's prefix, so ".." walked out of the repository.
@@ -101,39 +155,50 @@ const fakeSpawn = (calls, outcome = 'spawn') => (cmd, args, opts) => {
   return c;
 };
 
-// Audit #7: the installer must start after this server (seeding-server.exe) has exited, or NSIS cannot
-// overwrite it. A hidden, detached PowerShell waits, then starts it with the update flags.
-test('update: the installer is started by a detached launcher after a delay, with the NSIS update flags', async () => {
+// Amendment A10 (Noah, 2026-12-06: "app closes and nothing happens ... minimal happening out of sight"):
+// the installer is started itself, in view, the way Tauri's updater starts it. No helper process, no
+// wait, nothing hidden. (The hidden PowerShell this replaced exited at once on Noah's PC.)
+test('update: the installer is started directly, in view and detached, with the NSIS update flags; no helper process', async () => {
   const calls = [];
-  const file = "C:\\Users\\O'Brien\\AppData\\Local\\Temp\\Seeding-Ops-0.3.0-setup.exe";
+  const file = "C:\\Users\\Ann [Team]\\AppData\\Local\\Temp\\O'Neil's\\Seeding-Ops-0.3.0-setup.exe";
   const r = await U.runInstaller(file, { spawnImpl: fakeSpawn(calls), exists: () => true });
-  assert.deepStrictEqual(r.args, ['/P', '/UPDATE', '/R']);
-  assert.strictEqual(calls[0].cmd, 'powershell.exe');
-  assert.strictEqual(calls[0].opts.detached, true);
-  assert.strictEqual(calls[0].opts.windowsHide, true);
-  const script = calls[0].args[calls[0].args.length - 1];
-  assert.strictEqual(script, `Start-Sleep -Seconds ${U.LAUNCH_DELAY_S}; [Diagnostics.Process]::Start('C:\\Users\\O''Brien\\AppData\\Local\\Temp\\Seeding-Ops-0.3.0-setup.exe', '/P /UPDATE /R') | Out-Null`, 'the path is quoted for PowerShell, apostrophe doubled');
-  assert.ok(U.LAUNCH_DELAY_S >= 2, 'long enough for the server to answer and exit first');
+  assert.deepStrictEqual(r, { file, args: ['/P', '/UPDATE', '/R'] });
+  assert.strictEqual(calls[0].cmd, file, 'the installer itself, its path as it is (spaces, brackets, an apostrophe)');
+  assert.deepStrictEqual(calls[0].args, ['/P', '/UPDATE', '/R']);
+  assert.deepStrictEqual(calls[0].opts, { detached: true, stdio: 'ignore' }, 'not tied to the server, and not hidden');
   assert.strictEqual(calls[1], 'unref');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'update.js'), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+  assert.doesNotMatch(src, /powershell|cmd\.exe|Start-Sleep|windowsHide/i, 'nothing starts a shell or hides a window');
 });
 
-// Audit round 2, #3: Start-Process -FilePath treats [ ] as wildcards, so a temp path with brackets
-// failed silently. The launcher hands the path to .NET's Process.Start, which takes it literally.
-test('update: a temp path with brackets (and spaces, and an apostrophe) reaches the launcher literally, with no wildcard-matching cmdlet', () => {
-  const file = "C:\\Users\\Ann [Team]\\AppData\\Local\\Temp\\run[1]\\O'Neil's\\Seeding-Ops-0.3.0-setup.exe";
-  const { cmd, args } = U.launcherCommand(file, 3);
-  assert.strictEqual(cmd, 'powershell.exe');
-  const script = args[args.length - 1];
-  assert.strictEqual(script, "Start-Sleep -Seconds 3; [Diagnostics.Process]::Start('C:\\Users\\Ann [Team]\\AppData\\Local\\Temp\\run[1]\\O''Neil''s\\Seeding-Ops-0.3.0-setup.exe', '/P /UPDATE /R') | Out-Null");
-  assert.doesNotMatch(script, /Start-Process|-FilePath|-Path\b/, 'no cmdlet that would glob the path');
-  // The single-quoted literal reads back as the path itself (PowerShell: '' is one quote, nothing else is special).
-  const literal = /::Start\('((?:[^']|'')*)'/.exec(script)[1].replace(/''/g, "'");
-  assert.strictEqual(literal, file);
+// The gap the old tests left: every one of them injected the process start, so none saw that the real
+// start ran nothing. This one uses the real spawn. The "installer" is this Node binary; a --require
+// hook (inherited through NODE_OPTIONS) writes a marker with the arguments it was given, so the test
+// sees that the program really ran, with the update flags, as a process of its own.
+test('update: a real detached start really runs the program, with the update flags', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seeding-update-run-'));
+  const marker = path.join(dir, 'ran.json');
+  const hook = path.join(dir, 'mark.js');
+  fs.writeFileSync(hook, `require('node:fs').writeFileSync(${JSON.stringify(marker)}, JSON.stringify(process.argv.slice(1)));\n`);
+  const before = process.env.NODE_OPTIONS;
+  process.env.NODE_OPTIONS = `${before || ''} --require "${hook.replace(/\\/g, '/')}"`.trim();
+  try {
+    const r = await U.runInstaller(process.execPath);
+    assert.deepStrictEqual(r.args, ['/P', '/UPDATE', '/R']);
+  } finally {
+    if (before == null) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = before;
+  }
+  let ran = null;
+  for (let i = 0; i < 100 && !ran; i++) {
+    try { ran = JSON.parse(fs.readFileSync(marker, 'utf8')); } catch { await new Promise((res) => setTimeout(res, 100)); }
+  }
+  assert.ok(ran, 'the started program ran');
+  assert.deepStrictEqual(ran.map((a) => path.basename(a)), ['P', 'UPDATE', 'R'], 'and was given the flags');
 });
 
-// Audit #3: a launch that fails (no launcher, or the downloaded exe removed by antivirus) used to be an
+// Audit #3: a launch that fails (blocked, or the downloaded exe removed by antivirus) used to be an
 // unhandled 'error' event: the server crashed with no message. Now it is a rejection the server answers.
-test('update: a launcher that cannot start, or an installer that is gone, rejects (kind launch-failed) instead of crashing', async () => {
+test('update: an installer that cannot start, or is gone, rejects (kind launch-failed) instead of crashing', async () => {
   const calls = [];
   await assert.rejects(U.runInstaller('C:\\tmp\\setup.exe', { spawnImpl: fakeSpawn(calls, 'ENOENT'), exists: () => true }),
     (e) => e.kind === 'launch-failed' && /could not be started: ENOENT/.test(e.message));

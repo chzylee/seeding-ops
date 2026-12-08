@@ -235,10 +235,10 @@ jobs:
 
           1. Download **Seeding-Ops-@VERSION@-windows-setup.exe** below and double-click it.
           2. If Windows says **"Windows protected your PC"**, click **More info**, then **Run anyway**. (Seeding Ops isn't registered with Microsoft yet; this is expected.)
-          3. **Already have Seeding Ops?** If you have 0.2.0 or later, just click **Update** in the top bar instead. Coming from 0.1.0, the installer asks what to do with the version you have: choose **Do not uninstall**, then click **Next**. Your tiers, tournaments and start.gg connection are kept.
+          3. **Already have Seeding Ops?** If you have 0.4.3 or later, use the top bar instead: click **Update**, then **Install and restart**. On 0.4.2 or earlier the Update button does not work, so install this file by hand: the installer asks what to do with the version you have; choose **Do not uninstall**, then click **Next**. Your tiers, tournaments and start.gg connection are kept.
           4. Click through to **Finish**. Seeding Ops opens.
 
-          From 0.2.0 on, when there's a new version the top bar (next to your start.gg name) says **Update available**. Click **Update** and the app does the rest.
+          From 0.4.3 on, when there's a new version the top bar (next to your start.gg name) shows it. Click **Update** to download it, then **Install and restart**.
 
           <sub>Picked "Uninstall before installing" by mistake? Your start.gg connection and tournaments are still there, but the tiers table was removed. Import a tiers file in the Tiers view (left sidebar) to get them back.</sub>
           NOTES

@@ -641,6 +641,9 @@ body.seed-dragging, body.seed-dragging * { cursor: grabbing !important; user-sel
 #accountBar .update-go:disabled { opacity: .5; cursor: not-allowed; }
 #accountBar .update-retry { height: 24px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--cell); color: var(--ink-2); font: inherit; font-size: 12px; }
 #accountBar .update-link { color: var(--accent-ink); font-size: 12px; }
+/* The download's progress (Amendment A10): a slim bar and the percent beside it. */
+#accountBar .update-progress { width: 120px; height: 8px; flex: none; accent-color: var(--accent); }
+#accountBar .update-pct { color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; min-width: 2.5em; }
 
 /* ---- Data notices on the home page (lib/data-dir.js; notices.js) ---- */
 .data-notices { display: grid; gap: var(--s-2); margin: var(--s-2) 0 var(--s-3); }

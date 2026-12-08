@@ -997,3 +997,41 @@ Noah: "i think we should also package my mbaacc tiers as a basis for demonstrati
 - Tests: `test/tiers-example.test.js` (the file's columns and rows, where the button shows, No and Yes
   on the question, the reviews that come with it and that an ordinary Import takes none, the route's
   refusals, that `config/` ships and the table stays the template).
+
+## Amendment A10 — Updating is two clicks, in view (Noah, 2026-12-06)
+
+Noah, after pressing Update on 0.4.0: "app closes and nothing happens. we should follow standard
+conventions for implementing update download like that with minimal happening out of sight. standard
+for apps like obs or something is showing a progress bar for download then you click a button to
+install and it installs update and relaunches".
+
+- **What was wrong.** The server started the installer through a hidden, detached PowerShell that
+  waited three seconds. On Noah's PC (Windows 11 26300, Windows PowerShell 5.1) a detached
+  `powershell.exe` exits at once with code 0 and runs nothing: reproduced outside the app, 93 ms and
+  no output, against 2.4 s and the right output when not detached. The download and the signature
+  check had worked (the installer was in the temp folder); the app closed and nothing followed. Every
+  test injected the process start, so none saw it. Whether it ever worked on another PC is unknown.
+- **Step one, Update:** `POST /api/update/download` checks the newest release, then downloads and
+  verifies the installer in the background. The bar shows "Downloading v0.4.3…", a progress bar and
+  the percent (the amount in MB when GitHub gives no size), read twice a second from `GET /api/update`.
+  The download belongs to the server, so every page shows the same progress, and the app stays usable.
+  A pull or push does not hold it back: nothing closes.
+- **Step two, Install and restart:** the bar says "v0.4.3 is ready to install". The click
+  (`POST /api/update/install`) verifies the file again, starts the installer itself with
+  `/P /UPDATE /R`, writes the pending-update marker, and closes the app. The installer's own progress
+  window is what shows; it reopens the app. This is how Tauri's updater hands over
+  (plugins/updater/src/updater.rs: ShellExecuteW on the installer, then exit). No helper process, no
+  wait, nothing hidden. The button is disabled while a pull, schedule pull, archive or push runs.
+- **No confirm dialog.** The second click is the confirmation; its hover says what happens and that
+  tiers, tournaments and the start.gg connection are kept (my call, amendable).
+- **The installer window is Tauri's passive one** (a progress bar, no questions), not the full wizard
+  (my assumption, stated to Noah before building; amendable).
+- **Failures.** "Update failed." with Retry, the reason on hover, and a link to the release page.
+  Retry repeats the step that failed; a download that is gone or no longer verifies is fetched again.
+  An installer already in the temp folder that still verifies is used without downloading.
+- **One manual install.** 0.2.0 to 0.4.2 carry the broken hand-over, so the first fixed version is
+  installed once by hand from the release page.
+- Tests: `test/update.test.js` (progress, reuse of a verified download, the second check, the direct
+  start, and one test that starts a real process and sees that it ran with the flags);
+  `test/update-app.test.js` (the two routes and their refusals, progress on `GET /api/update`, every
+  state of the bar). Not covered by a test: a real NSIS installer replacing a real install.

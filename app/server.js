@@ -40,7 +40,9 @@
 //                                             whether a job or push is running (busy)
 //   POST /api/update/check                    { force? } the newest release (lib/update.js): asked of
 //                                             GitHub once per process and cached; force asks again
-//   POST /api/update/install                  { version } downloads, verifies, runs the installer, exits
+//   POST /api/update/download                 { version } downloads and verifies the installer in the
+//                                             background; GET /api/update carries the progress
+//   POST /api/update/install                  { version } runs the downloaded installer, in view, and exits
 //   POST /api/t/<t>/g/<game>/player/<id>      edit tier / notes in registry/tiers.csv
 //   POST /api/t/<t>/g/<game>/player/<id>/review   the ✓ review mark (T1)
 //   POST /api/t/<t>/g/<game>/seeds            { event, mode: tiers | arranged, order? } the event's seed
@@ -374,6 +376,11 @@ function createApp(opts = {}) {
   const updateConfig = () => ({ ...update.readConfig(ROOT), ...(up.config || {}) });
   const installedCopy = () => (up.installed != null ? up.installed : process.env.SEEDING_INSTALLED === '1');
   let updating = null;   // the version being installed, once an install has started
+  // The update being downloaded, or downloaded and waiting for Install and restart (Amendment A10):
+  // { version, state: 'downloading' | 'ready' | 'failed', received, total, file, signature, error, kind, promise }.
+  // In memory: a new launch starts over, and lib/update.js reuses the file if it is still genuine.
+  let dl = null;
+  const dlView = () => (dl ? { version: dl.version, state: dl.state, received: dl.received, total: dl.total, ...(dl.error ? { error: dl.error, kind: dl.kind } : {}) } : null);
   // Pushes to start.gg run inside their request, not as jobs; counted so an update waits for them too.
   let pushing = 0;
   const busyNow = () => jobs.busyAnywhere() || pushing > 0;
@@ -387,7 +394,7 @@ function createApp(opts = {}) {
     if (!installedCopy()) reason = 'This copy is not the installed app (it runs from a folder: a checkout or the portable ZIP). Update a checkout with git pull; replace a portable copy with a new download.';
     else if (platform !== 'win32') reason = 'Installing updates from the app is Windows only; download the new version from the release page.';
     else if (!config.pubkey) reason = 'This build has no update signing key, so it cannot check that an update is genuine. Download the installer from the release page instead.';
-    return { current, installed: installedCopy(), dev: devCopy(), can_install: !reason, reason, releases_page: config.releasesPage, updating, busy: busyNow() };
+    return { current, installed: installedCopy(), dev: devCopy(), can_install: !reason, reason, releases_page: config.releasesPage, updating, busy: busyNow(), download: dlView() };
   }
   async function checkForUpdate() {
     const st = updateStatus();
@@ -410,41 +417,62 @@ function createApp(opts = {}) {
     if (r && r.ok === false && checked === p) checked = null;
     return { ...r, ...updateStatus() };
   }
-  async function installUpdate(fields) {
+  // Step one, on Update: download and verify, in the background. The page shows the progress from
+  // GET /api/update. Nothing closes, so a pull or push may be running; only installing waits for them.
+  async function downloadUpdate(fields) {
     const st = updateStatus();
     if (updating) throw bad(409, `Version ${updating} is already being installed.`);
     if (!st.can_install) throw bad(409, st.reason);
-    if (busyNow()) throw bad(409, 'A pull, schedule pull, archive or push to start.gg is running or queued. Wait for it to finish (or stop it), then update; the update restarts the app.');
     const config = updateConfig();
-    // The client's version is a confirmation, not an instruction: what is installed is what latest.json says now.
+    // The client's version is a confirmation, not an instruction: what is downloaded is what latest.json says now.
     let info;
     try { info = await update.check({ fetchImpl: up.fetchImpl || globalThis.fetch, config, current: st.current }); } catch (err) { throw bad(502, err.message, { kind: err.kind }); }
     if (!info.available) throw bad(409, `Already up to date (${st.current}).`);
     if (fields.version && String(fields.version) !== info.latest) throw bad(409, `The latest version is now ${info.latest}, not ${fields.version}. Check again.`);
-    updating = info.latest;
-    let file;
+    const here = dl && dl.version === info.latest && (dl.state === 'downloading' || (dl.state === 'ready' && (up.exists || fs.existsSync)(dl.file)));
+    if (!here) {
+      const mine = dl = { version: info.latest, state: 'downloading', received: 0, total: 0, file: null, signature: info.signature, error: null, kind: null, promise: null };
+      mine.promise = update.download({ fetchImpl: up.fetchImpl || globalThis.fetch, info, config, tmpDir: up.tmpDir, onProgress: (received, total) => { mine.received = received; mine.total = total; } })
+        .then((file) => { mine.file = file; mine.state = 'ready'; })
+        .catch((err) => { mine.state = 'failed'; mine.error = err.message; mine.kind = err.kind || 'error'; });
+    }
+    return updateStatus();
+  }
+  // Step two, on Install and restart: the downloaded installer is checked again and started, in view;
+  // then the app closes so the installer can replace it, and the installer reopens it.
+  async function installUpdate(fields) {
+    const st = updateStatus();
+    if (updating) throw bad(409, `Version ${updating} is already being installed.`);
+    if (!st.can_install) throw bad(409, st.reason);
+    if (!dl || dl.state !== 'ready') throw bad(409, dl && dl.state === 'downloading' ? 'The update is still downloading.' : 'The update is not downloaded yet. Press Update first.', { kind: 'not-downloaded' });
+    if (fields.version && String(fields.version) !== dl.version) throw bad(409, `The downloaded update is ${dl.version}, not ${fields.version}. Check again.`);
+    if (busyNow()) throw bad(409, 'A pull, schedule pull, archive or push to start.gg is running or queued. Wait for it to finish (or stop it), then install; installing restarts the app.', { kind: 'busy' });
+    const config = updateConfig();
+    const { version, file, signature } = dl;
+    updating = version;
     try {
-      file = await update.download({ fetchImpl: up.fetchImpl || globalThis.fetch, info, config, tmpDir: up.tmpDir });
-      // A pull or push may have started while the installer downloaded: closing now would cut it off (audit, final #2).
-      if (busyNow()) throw Object.assign(new Error('A pull or push to start.gg started while the update downloaded. Let it finish, then press Update again.'), { kind: 'busy' });
-      // A launcher that starts the installer after update.LAUNCH_DELAY_S; a failure to start it is
-      // answered here, with the server still up (audit #3).
+      // The file sat in the temp folder since the download: checked again right before it runs.
+      update.verifyFile(file, signature, config.pubkey);
+      // A failure to start it is answered here, with the server still up (audit #3).
       await update.runInstaller(file, { spawnImpl: up.spawnImpl, exists: up.exists });
     } catch (err) {
       updating = null;
-      throw bad(err.kind === 'unreachable' ? 502 : 409, err.message, { kind: err.kind });
+      // Gone or no longer genuine: the download is forgotten, so Update fetches it again.
+      if (err.kind === 'gone' || err.kind === 'bad-signature') dl = null;
+      throw bad(409, err.message, { kind: err.kind });
     }
-    // If the installer never starts after the launcher's wait, nothing running can say so; the next
+    // An installer that started but did not install cannot be reported by anything running; the next
     // launch reads this marker and does (update.settlePending, from main()).
-    try { update.writePending(dataRoot, { from: st.current, to: info.latest, releasesPage: config.releasesPage }); } catch { /* the notice is a courtesy */ }
+    try { update.writePending(dataRoot, { from: st.current, to: version, releasesPage: config.releasesPage }); } catch { /* the notice is a courtesy */ }
     // Leave the way clear: the installer replaces both exes, so neither may still be running when it
-    // starts (audit #7). In the desktop shell (SEEDING_EMBEDDED) the shell is this process's parent;
-    // it is ended too. Half a second lets the response reach the page; the launcher waits longer.
+    // reaches them (audit #7). In the desktop shell (SEEDING_EMBEDDED) the shell is this process's
+    // parent; it is ended too. Half a second lets the response reach the page; the installer is still
+    // unpacking itself by then.
     (up.exit || (() => setTimeout(() => {
       if (process.env.SEEDING_EMBEDDED === '1') { try { process.kill(process.ppid); } catch { /* already gone */ } }
       process.exit(0);
     }, 500)))();
-    return { ok: true, installing: info.latest, file: path.basename(file) };
+    return { ok: true, installing: version, file: path.basename(file) };
   }
 
   function tournamentInfo(t) {
@@ -862,6 +890,11 @@ function createApp(opts = {}) {
         const fields = await readBody(req);
         return json(res, 200, await cachedCheck(fields.force === true));
       }
+      if (p === '/api/update/download') {
+        if (method !== 'POST') return send(res, 405, 'Method not allowed');
+        requireApp(req);
+        return json(res, 202, await downloadUpdate(await readBody(req)));
+      }
       if (p === '/api/update/install') {
         if (method !== 'POST') return send(res, 405, 'Method not allowed');
         requireApp(req);
@@ -1011,7 +1044,8 @@ function createApp(opts = {}) {
       return send(res, 500, `Server error: ${err && err.message}`);
     }
   }
-  return { handler, jobs, outRoot, queue };
+  // updateIdle: resolves when no update download is in flight (tests).
+  return { handler, jobs, outRoot, queue, updateIdle: () => (dl && dl.promise) || Promise.resolve() };
 }
 
 function openBrowser(url) {

@@ -522,19 +522,34 @@ lost the tiers table, and any reinstall put the empty table back over yours.
 Install once; after that the app checks for updates by itself each time it opens (once per launch,
 quietly) and says what it found in the bar at the top of every page, beside your profile: a green
 **✓** when it is up to date (hover it for "Up to date · v0.3.0"; click it to check again), or
-"⚠️ Latest: v0.4.0" with an **Update** button. Update asks once, then
-downloads the installer, checks its signature, closes, installs, and reopens. Your tiers, tournaments
-and start.gg connection are kept (they live in the data folder above). If the check fails (offline,
-GitHub down) the bar just shows the version. Update waits while a pull, schedule pull, archive or push
-to start.gg is running. A checkout or a portable copy gets a **Download** link to the release page
-instead; update a checkout with `git pull`.
+"⚠️ Latest: v0.4.0" with an **Update** button. Updating is two clicks, and nothing happens out of
+sight:
+
+1. **Update** downloads the new version. The bar shows a progress bar and you can keep working.
+2. When it says "v0.4.0 is ready to install", click **Install and restart**. The installer's own
+   progress window opens, Seeding Ops closes, and the installer reopens it when it is done.
+
+Your tiers, tournaments and start.gg connection are kept (they live in the data folder above). If the
+check fails (offline, GitHub down) the bar just shows the version. **Install and restart** waits while
+a pull, schedule pull, archive or push to start.gg is running; the download does not. If something
+fails the bar says "Update failed." with **Retry** and a link to the release page (hover the words for
+the reason). A checkout or a portable copy gets a **Download** link to the release page instead;
+update a checkout with `git pull`.
+
+**0.2.0 to 0.4.2: one manual install.** In those versions the Update button closed the app and nothing
+followed (the installer was started through a hidden helper that did not run). Download the newest
+`Seeding-Ops-<version>-windows-setup.exe` from the release page and double-click it; when it asks what
+to do with the version you have, choose **Do not uninstall**, then **Next**. From then on Update works
+from inside the app.
 
 How it works: `lib/update.js`, called from the app's server (`/api/update/check`,
-`/api/update/install`). The release format is Tauri's updater format: `latest.json` plus a minisign
+`/api/update/download`, `/api/update/install`; `GET /api/update` carries the download's progress). The release format is Tauri's updater format: `latest.json` plus a minisign
 `.sig` from `tauri signer`. The client is ours, not Tauri's Rust updater plugin, because the shell only
-builds in CI. The server starts a hidden launcher that waits three seconds, then runs the installer
-with `/P /UPDATE /R` (passive, update mode, restart), and exits at once. Both exes must be closed
-before the installer replaces them.
+builds in CI. The download is verified against the signature and saved to the temp folder; on
+**Install and restart** it is verified again and the server starts the installer itself, in view, with
+`/P /UPDATE /R` (passive, update mode, restart), then exits at once and closes the window, which is how
+Tauri's own updater hands over. Both exes must be closed before the installer replaces them; they are,
+well before it has unpacked itself.
 
 **Coming from 0.1.0 (one manual install).** 0.1.0 has no Update button, so a copy installed from
 0.1.0 takes the 0.2.0 installer once, by hand:
@@ -549,7 +564,7 @@ before the installer replaces them.
 Why "Do not uninstall": that page selects *Uninstall before installing* by default (Tauri's installer
 template), and 0.1.0's uninstaller deletes `registry\tiers.csv`; .env and out survive either way.
 If the tiers table was removed by mistake, import a tiers file in the Tiers view.
-From 0.2.0 on, the account-bar **Update** button runs the installer in update mode (`/P /UPDATE /R`),
+From 0.4.3 on, the account-bar **Install and restart** button runs the installer in update mode (`/P /UPDATE /R`),
 which never uninstalls.
 
 Why every guard ends in `throw` or `-ErrorAction Stop`: in a pasted PowerShell line, an ordinary error
